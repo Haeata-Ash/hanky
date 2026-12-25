@@ -23,7 +23,7 @@ from hanky.errors import (
     SessionNotSupportedError,
     UnsupportedFileTypeError,
 )
-from hanky.fs import DEFAULT_EXTRACTORS, Extractor, make_file_extractor
+from hanky.extractors import DEFAULT_EXTRACTORS, Extractor, make_file_extractor
 from hanky.loaders.base import ConnectionLostError, Loader
 from hanky.media import CardMedia
 from hanky.report import CardRecord, CardStatus, LoadReport, print_report

@@ -8,7 +8,7 @@ from hanky.loaders.direct import collection
 from hanky.loaders.direct.collection import PreparedCard
 from hanky.config import Config, require_anki_db_path
 from hanky.errors import CollectionInUseError, CollectionNotFoundError
-from hanky.fs import has_handle
+from hanky.loaders.direct.file_handles import has_handle
 from hanky.loaders.base import Loader
 from hanky.media import CardMedia
 
