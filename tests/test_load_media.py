@@ -17,7 +17,7 @@ def test_media_written_and_referenced_on_the_card(app):
 
     assert report.added == 1
 
-    col = app._open_collection()
+    col = app.loader._col
     note = col.get_note(col.find_notes("")[0])
 
     assert ref in note["Back"]
@@ -38,7 +38,7 @@ def test_import_from_source_accumulates_media_from_a_list(app):
 
     assert report.added == 1
 
-    col = app._open_collection()
+    col = app.loader._col
     note = col.get_note(col.find_notes("")[0])
 
     assert one.media_ref in note["Front"]
@@ -67,7 +67,7 @@ def test_a_skipped_duplicate_leaves_no_media_behind(app):
 
     assert (report.added, report.skipped) == (1, 1)
 
-    col = app._open_collection()
+    col = app.loader._col
     assert len(col.media.check().unused) == 0
     # only the added card's media was ever written
     assert len(list(Path(col.media.dir()).iterdir())) == 1
@@ -95,7 +95,7 @@ def test_a_failed_card_leaves_no_media_behind(app):
     assert report.added == 0
     assert report.failed == 2
 
-    col = app._open_collection()
+    col = app.loader._col
     assert len(col.media.check().unused) == 0
     # nothing was written in the first place, not merely unreferenced
     assert list(Path(col.media.dir()).iterdir()) == []
@@ -117,7 +117,7 @@ def test_media_shared_with_an_added_card_survives_a_duplicate(app):
 
     assert (report.added, report.skipped) == (1, 1)
 
-    col = app._open_collection()
+    col = app.loader._col
     assert col.media.have(shared.desired_name)
     assert len(col.media.check().unused) == 0
 
@@ -133,7 +133,7 @@ def test_media_is_taken_back_out_when_adding_the_note_fails(app, monkeypatch):
 
     app.register_card_processor(add_audio)
 
-    col = app._open_collection()
+    col = app.loader._col
     monkeypatch.setattr(
         type(col),
         "add_note",
@@ -160,7 +160,7 @@ def test_media_the_collection_already_had_is_not_taken_back_out(app, monkeypatch
 
     # first card lands and brings the media with it
     app.import_from_source([{"Front": "chien", "Back": "dog"}], "French")
-    col = app._open_collection()
+    col = app.loader._col
     assert col.media.have(shared.desired_name)
 
     # a later card reusing that media fails to be added

@@ -1,4 +1,5 @@
 from .hanky import HankyPipeline as HankyPipeline
+from .direct_loader import DirectLoader as DirectLoader
 from .media import CardMedia as CardMedia
 from .report import CardRecord as CardRecord
 from .report import LoadReport as LoadReport

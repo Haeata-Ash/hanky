@@ -12,7 +12,8 @@ def test_col_raises_when_db_path_missing(tmp_path):
     )
 
     with pytest.raises(CollectionNotFoundError):
-        _ = app._open_collection()
+        with app.session():
+            pass
 
 
 def test_col_raises_when_in_use_by_another_process(tmp_path, monkeypatch):
@@ -22,10 +23,11 @@ def test_col_raises_when_in_use_by_another_process(tmp_path, monkeypatch):
         "Basic", config=Config(ANKI_DB_PATH=str(db_path), DO_SAFETY_CHECK=True)
     )
 
-    monkeypatch.setattr("hanky.hanky.has_handle", lambda _: True)
+    monkeypatch.setattr("hanky.direct_loader.has_handle", lambda _: True)
 
     with pytest.raises(CollectionInUseError):
-        _ = app._open_collection()
+        with app.session():
+            pass
 
 
 def test_col_raises_when_safety_check_cannot_be_performed(tmp_path, monkeypatch):
@@ -38,15 +40,16 @@ def test_col_raises_when_safety_check_cannot_be_performed(tmp_path, monkeypatch)
     def _raise(_):
         raise RuntimeError("could not be determined")
 
-    monkeypatch.setattr("hanky.hanky.has_handle", _raise)
+    monkeypatch.setattr("hanky.direct_loader.has_handle", _raise)
 
     with pytest.raises(CollectionInUseError, match="Could not verify"):
-        _ = app._open_collection()
+        with app.session():
+            pass
 
 
 def test_nested_sessions_keep_the_collection_open_until_the_outer_scope_exits(app):
     # start from a closed collection so the outermost session is the opener
-    app._close_collection()
+    app.loader._close_collection()
 
     with app.session() as outer:
         with app.session() as inner:
@@ -54,23 +57,23 @@ def test_nested_sessions_keep_the_collection_open_until_the_outer_scope_exits(ap
             assert inner is outer
         # leaving the inner scope must NOT close the collection, because the
         # inner scope did not open it: it is still the same live, usable handle
-        assert app._col is outer
+        assert app.loader._col is outer
         assert outer.note_count() == 0
 
     # only the outer scope (which opened it) closes the collection on exit
-    assert app._col is None
+    assert app.loader._col is None
 
 
 def test_session_closes_the_collection_when_the_body_raises(app):
-    app._close_collection()
+    app.loader._close_collection()
 
     with pytest.raises(RuntimeError, match="boom"):
         with app.session():
-            assert app._col is not None
+            assert app.loader._col is not None
             raise RuntimeError("boom")
 
     # the finally clause must close and drop the collection even on error, so a
     # later session can re-open cleanly
-    assert app._col is None
+    assert app.loader._col is None
     with app.session() as col:
         assert col is not None
