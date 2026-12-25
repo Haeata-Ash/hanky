@@ -10,7 +10,7 @@ from hanky.errors import (
     SessionNotSupportedError,
 )
 from hanky.hanky import HankyPipeline
-from hanky.loader import Loader
+from hanky.loaders.base import Loader
 
 
 def test_col_raises_when_db_path_missing(tmp_path):
@@ -40,7 +40,7 @@ def test_col_raises_when_in_use_by_another_process(tmp_path, monkeypatch):
         "Basic", config=Config(ANKI_DB_PATH=str(db_path), DO_SAFETY_CHECK=True)
     )
 
-    monkeypatch.setattr("hanky.direct_loader.has_handle", lambda _: True)
+    monkeypatch.setattr("hanky.loaders.direct.loader.has_handle", lambda _: True)
 
     with pytest.raises(CollectionInUseError, match="AnkiConnectLoader"):
         with app.session():
@@ -57,7 +57,7 @@ def test_col_raises_when_safety_check_cannot_be_performed(tmp_path, monkeypatch)
     def _raise(_):
         raise RuntimeError("could not be determined")
 
-    monkeypatch.setattr("hanky.direct_loader.has_handle", _raise)
+    monkeypatch.setattr("hanky.loaders.direct.loader.has_handle", _raise)
 
     with pytest.raises(CollectionInUseError, match="Could not verify"):
         with app.session():

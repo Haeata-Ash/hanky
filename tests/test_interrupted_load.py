@@ -112,7 +112,7 @@ def test_a_card_which_was_never_sent_is_not_said_to_have_been_added(
 
 def test_a_timeout_stops_the_load(app, anki_connect, processed, monkeypatch):
     release = threading.Event()
-    monkeypatch.setattr("hanky.anki_connect._TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr("hanky.loaders.anki_connect.client._TIMEOUT_SECONDS", 0.2)
     anki_connect.before["notes.create"] = on_nth_call(2, lambda: release.wait(5))
 
     error = _interrupt(app)

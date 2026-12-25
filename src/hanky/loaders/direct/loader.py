@@ -4,12 +4,12 @@ from typing import ContextManager, Iterator, Optional, Sequence
 
 from anki.collection import Collection
 
-from hanky import collection
-from hanky.collection import PreparedCard
+from hanky.loaders.direct import collection
+from hanky.loaders.direct.collection import PreparedCard
 from hanky.config import Config, require_anki_db_path
 from hanky.errors import CollectionInUseError, CollectionNotFoundError
 from hanky.fs import has_handle
-from hanky.loader import Loader
+from hanky.loaders.base import Loader
 from hanky.media import CardMedia
 
 

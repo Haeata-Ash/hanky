@@ -9,7 +9,12 @@ from anki.decks import DeckId
 from anki.models import NotetypeDict
 from anki.notes import Note, NoteFieldsCheckResult
 
-from hanky.card_fields import Mistake, check_field_names, describe_mistake, field_text
+from hanky.loaders.card_fields import (
+    Mistake,
+    check_field_names,
+    describe_mistake,
+    field_text,
+)
 from hanky.errors import InvalidCardError, ModelNotFoundError
 from hanky.media import CardMedia
 

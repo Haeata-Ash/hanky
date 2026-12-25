@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from hanky.collection import backup_collection
+from hanky.loaders.direct.collection import backup_collection
 
 
 def _backup_files(folder) -> list[Path]:
