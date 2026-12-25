@@ -62,7 +62,7 @@ out to cloud services (the Google Cloud Translation and Text-to-Speech APIs).
 
 The pipeline:
 
-  The loader (stages 1-4), registered for .jpg/.jpeg/.png files:
+  The extractor (stages 1-4), registered for .jpg/.jpeg/.png files:
     1. Load the photo and preprocess it so the OCR can read the text
        accurately.
     2. Build a mask of where the highlighter ink is.
@@ -351,7 +351,7 @@ def get_nlp() -> spacy.language.Language:
         ) from err
 
 
-def load_highlighted_words_and_contexts(f_obj: IO):
+def extract_highlighted_words_and_contexts(f_obj: IO):
     # load the image
     img = load_page_photo(f_obj)
 
@@ -409,9 +409,11 @@ def speech_client() -> texttospeech.TextToSpeechClient:
         ) from err
 
 
-# register the loader against the common photo extensions
+# register the extractor against the common photo extensions
 for extension in (".jpg", ".jpeg", ".png"):
-    hanky.register_loader(extension, load_highlighted_words_and_contexts, is_text=False)
+    hanky.register_extractor(
+        extension, extract_highlighted_words_and_contexts, is_text=False
+    )
 
 
 @hanky.card_processor(required_fields=["word", "context"])

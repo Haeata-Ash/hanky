@@ -1,3 +1,4 @@
+import warnings
 from contextlib import contextmanager
 from pathlib import Path
 from typing import (
@@ -28,11 +29,22 @@ from hanky.errors import (
     ModelNotFoundError,
     UnsupportedFileTypeError,
 )
-from hanky.fs import DEFAULT_LOADERS, Loader, has_handle, make_file_loader
+from hanky.fs import DEFAULT_EXTRACTORS, Extractor, has_handle, make_file_extractor
 from hanky.media import CardMedia
 from hanky.report import CardRecord, CardStatus, LoadReport, print_report
 
 _DEFAULT_CONFIG_PATH = Path("~/.config/hanky/hanky.toml").expanduser()
+
+
+def _warn_renamed(old: str, new: str) -> None:
+    """Warn that a deprecated HankyPipeline member was used, attributing the
+    warning to the code which used it."""
+    warnings.warn(
+        f"HankyPipeline.{old} is deprecated and will be removed in 1.0. "
+        f"Use {new} instead.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
 
 
 class HankyPipeline:
@@ -46,12 +58,12 @@ class HankyPipeline:
     Keeps track of 'card processor' functions/callables which enrich or
     transform their data before adding the card to the database.
 
-    Keeps track of 'loader' functions which read possibly incomplete card data from files.
+    Keeps track of 'extractor' functions which read possibly incomplete card data from files.
 
     Attributes:
         config: the pipeline's Config object, lazy loaded if not provided
         processors: list of user defined card processor callables, in registration order
-        loaders: dictionary of file extensions mapped to a function which reads card data
+        extractors: dictionary of file extensions mapped to a function which reads card data
     """
 
     def __init__(self, model: str, *, config: Optional[Config] = None):
@@ -74,10 +86,10 @@ class HankyPipeline:
         self._col: Optional[Collection] = None
         self._model = model
         self.processors: List[CardProcessor] = list()
-        self.loaders: Dict[str, Callable[[str], Iterator[dict]]] = dict()
-        for ext, spec in DEFAULT_LOADERS.items():
-            self.register_loader(
-                ext, spec.loader, is_text=spec.is_text, **spec.fopen_kwargs
+        self.extractors: Dict[str, Callable[[str], Iterator[dict]]] = dict()
+        for ext, spec in DEFAULT_EXTRACTORS.items():
+            self.register_extractor(
+                ext, spec.extractor, is_text=spec.is_text, **spec.fopen_kwargs
             )
 
     @property
@@ -172,17 +184,17 @@ class HankyPipeline:
             if was_opened_here:
                 self._close_collection()
 
-    def register_loader(
-        self, file_ext: str, loader: Loader, is_text=True, **fopen_kwargs
+    def register_extractor(
+        self, file_ext: str, extractor: Extractor, is_text=True, **fopen_kwargs
     ) -> None:
-        """Register a function to use to load card data from files with a certain extension.
+        """Register a function to use to extract card data from files with a certain extension.
 
         Args:
             file_ext:
                 the file ext, including the dot, for example '.csv'
-            loader: the callable which takes an IO object and returns
+            extractor: the callable which takes an IO object and returns
                 dictionaries of card data
-            is_text: If the loader reads the file as text (rather than binary),
+            is_text: If the extractor reads the file as text (rather than binary),
                 true if it does
             fopen_kwargs: Any other keyword args to be passed to open() call
 
@@ -191,7 +203,9 @@ class HankyPipeline:
         """
         # extensions are matched case-insensitively
         file_ext = file_ext.lower()
-        self.loaders[file_ext] = make_file_loader(loader, is_text, **fopen_kwargs)
+        self.extractors[file_ext] = make_file_extractor(
+            extractor, is_text, **fopen_kwargs
+        )
 
     def register_card_processor(
         self,
@@ -257,17 +271,43 @@ class HankyPipeline:
 
         return decorator
 
-    def get_loader(self, suffix) -> Callable:
-        """Get the loader function for a particular file extension"""
+    def get_extractor(self, suffix) -> Callable:
+        """Get the extractor function for a particular file extension"""
         suffix = suffix.lower()
-        if suffix not in self.loaders:
-            supported = ", ".join(sorted(self.loaders)) or "none"
+        if suffix not in self.extractors:
+            supported = ", ".join(sorted(self.extractors)) or "none"
             raise UnsupportedFileTypeError(
-                f"No loader is registered for the file extension '{suffix}'. "
-                f"Supported extensions: {supported}. Register a loader for "
-                f"this extension with register_loader()."
+                f"No extractor is registered for the file extension '{suffix}'. "
+                f"Supported extensions: {supported}. Register an extractor for "
+                f"this extension with register_extractor()."
             )
-        return self.loaders[suffix]
+        return self.extractors[suffix]
+
+    # Deprecated aliases from when extractors were called loaders, kept until
+    # 1.0. See docs/adr/0001.
+
+    def register_loader(
+        self, file_ext: str, loader: Extractor, is_text=True, **fopen_kwargs
+    ) -> None:
+        """Deprecated alias for :meth:`register_extractor`."""
+        _warn_renamed("register_loader()", "register_extractor()")
+        self.register_extractor(file_ext, loader, is_text, **fopen_kwargs)
+
+    def get_loader(self, suffix) -> Callable:
+        """Deprecated alias for :meth:`get_extractor`."""
+        _warn_renamed("get_loader()", "get_extractor()")
+        return self.get_extractor(suffix)
+
+    @property
+    def loaders(self) -> Dict[str, Callable[[str], Iterator[dict]]]:
+        """Deprecated alias for ``extractors``."""
+        _warn_renamed("loaders", "extractors")
+        return self.extractors
+
+    @loaders.setter
+    def loaders(self, value: Dict[str, Callable[[str], Iterator[dict]]]) -> None:
+        _warn_renamed("loaders", "extractors")
+        self.extractors = value
 
     def import_from_source(
         self,
@@ -381,7 +421,7 @@ class HankyPipeline:
     ) -> LoadReport:
         """Load cards from a file into a deck.
 
-        Reads the file using the loader registered for its extension and feeds
+        Reads the file using the extractor registered for its extension and feeds
         the resulting dictionaries into :meth:`import_from_source`.
 
         Args:
@@ -402,7 +442,7 @@ class HankyPipeline:
         # deck is the specified name or filename without extension
         deck_name = deck_name if deck_name else path.stem
 
-        source = self.get_loader(path.suffix)(str(path))
+        source = self.get_extractor(path.suffix)(str(path))
         report = self.import_from_source(
             source,
             deck_name,

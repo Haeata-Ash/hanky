@@ -19,4 +19,4 @@ class ModelNotFoundError(HankyError):
 
 
 class UnsupportedFileTypeError(HankyError):
-    """Raised when no loader is registered for a file's extension."""
+    """Raised when no extractor is registered for a file's extension."""
