@@ -4,21 +4,12 @@ from typing import ContextManager, Iterator, Optional, Sequence
 
 from anki.collection import Collection
 
-from hanky.anki_utils import (
-    PreparedCard,
-    add_deck,
-    backup_collection,
-    commit_card_with_media,
-    prepare_card,
-)
+from hanky.loaders.direct import collection
+from hanky.loaders.direct.collection import PreparedCard
 from hanky.config import Config, require_anki_db_path
-from hanky.errors import (
-    CollectionInUseError,
-    CollectionNotFoundError,
-    ModelNotFoundError,
-)
-from hanky.fs import has_handle
-from hanky.loader import Loader
+from hanky.errors import CollectionInUseError, CollectionNotFoundError
+from hanky.loaders.direct.file_handles import has_handle
+from hanky.loaders.base import Loader
 from hanky.media import CardMedia
 
 
@@ -113,18 +104,15 @@ class DirectLoader(Loader[PreparedCard]):
         if dry_run:
             return
         with self.session(config) as col:
-            backup_collection(col, config.BACKUP_FOLDER)
+            collection.backup_collection(col, config.BACKUP_FOLDER)
 
     def check_model(self, model_name: str) -> None:
         col, _ = self._opened()
-        if not col.models.by_name(model_name):
-            raise ModelNotFoundError(
-                f"Model '{model_name}' does not exist in your anki collection. Ensure it has been added before using it with hanky."
-            )
+        collection.find_model(col, model_name)
 
     def ensure_deck(self, deck_name: str) -> None:
         col, _ = self._opened()
-        add_deck(col, deck_name)
+        collection.add_deck(col, deck_name)
 
     def prepare_card(
         self,
@@ -134,16 +122,16 @@ class DirectLoader(Loader[PreparedCard]):
         media: Sequence[CardMedia],
     ) -> PreparedCard:
         col, config = self._opened()
-        return prepare_card(
+        return collection.prepare_card(
             col,
             deck_name,
             model_name,
+            card,
             allow_duplicates=config.ALLOW_DUPLICATES,
-            **card,
         )
 
     def commit_card(
         self, prepared: PreparedCard, card: dict, media: Sequence[CardMedia]
     ) -> None:
         col, _ = self._opened()
-        commit_card_with_media(col, prepared, card, media)
+        collection.commit_card(col, prepared, card, media)

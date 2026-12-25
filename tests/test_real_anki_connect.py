@@ -26,7 +26,7 @@ from hanky import (
     HankyPipeline,
     LoadInterruptedError,
 )
-from hanky.anki_connect import AnkiConnectClient
+from hanky.loaders.anki_connect.client import AnkiConnectClient
 from hanky.errors import AnkiConnectError
 
 PROFILE = os.environ.get("HANKY_TEST_PROFILE")

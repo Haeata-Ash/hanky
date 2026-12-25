@@ -5,7 +5,7 @@ import pytest
 
 from hanky import HankyPipeline
 from hanky.errors import UnsupportedFileTypeError
-from hanky.fs import json_extractor
+from hanky.extractors import json_extractor
 
 
 def test_json_extractor_reads_a_list_of_objects():

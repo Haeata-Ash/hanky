@@ -17,14 +17,14 @@ from typing import (
 from hanky.processors import CardProcessingException, CardProcessor
 from hanky.cli import make_parser
 from hanky.config import Config
-from hanky.direct_loader import DirectLoader
+from hanky.loaders.direct.loader import DirectLoader
 from hanky.errors import (
     LoadInterruptedError,
     SessionNotSupportedError,
     UnsupportedFileTypeError,
 )
-from hanky.fs import DEFAULT_EXTRACTORS, Extractor, make_file_extractor
-from hanky.loader import ConnectionLostError, Loader
+from hanky.extractors import DEFAULT_EXTRACTORS, Extractor, make_file_extractor
+from hanky.loaders.base import ConnectionLostError, Loader
 from hanky.media import CardMedia
 from hanky.report import CardRecord, CardStatus, LoadReport, print_report
 
@@ -81,7 +81,7 @@ class HankyPipeline:
             model: the name of the anki model/note type to create cards with
             config: custom config object
             loader: how to put cards into anki, defaults to a
-                :class:`~hanky.direct_loader.DirectLoader`
+                :class:`~hanky.loaders.direct.loader.DirectLoader`
         """
         if not isinstance(model, str):
             raise TypeError(
@@ -131,7 +131,7 @@ class HankyPipeline:
 
         Raises:
             SessionNotSupportedError: the pipeline's loader is not a
-                :class:`~hanky.direct_loader.DirectLoader`
+                :class:`~hanky.loaders.direct.loader.DirectLoader`
         """
         # Checks for a specific loader because only the direct loader has an open
         # collection to hand out. Putting session() on the Loader interface would

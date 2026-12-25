@@ -1,6 +1,6 @@
 from .hanky import HankyPipeline as HankyPipeline
-from .anki_connect_loader import AnkiConnectLoader as AnkiConnectLoader
-from .direct_loader import DirectLoader as DirectLoader
+from .loaders.anki_connect.loader import AnkiConnectLoader as AnkiConnectLoader
+from .loaders.direct.loader import DirectLoader as DirectLoader
 from .media import CardMedia as CardMedia
 from .report import CardRecord as CardRecord
 from .report import LoadReport as LoadReport

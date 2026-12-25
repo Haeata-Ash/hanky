@@ -1,39 +1,22 @@
+"""What the direct loader does to an anki collection once it is open."""
+
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, List, Sequence
+from typing import List, Sequence
+
 from anki.collection import Collection
 from anki.decks import DeckId
+from anki.models import NotetypeDict
 from anki.notes import Note, NoteFieldsCheckResult
 
-from hanky.errors import InvalidCardError
+from hanky.loaders.card_fields import (
+    Mistake,
+    check_field_names,
+    describe_mistake,
+    field_text,
+)
+from hanky.errors import InvalidCardError, ModelNotFoundError
 from hanky.media import CardMedia
-from hanky.card_fields import Mistake, check_field_names, describe_mistake, field_text
-
-
-def add_media(
-    col: Collection,
-    data: Any,
-    media_fname: str,
-) -> str:
-    """Add binary data to the anki collection.
-
-    Args:
-        col: The anki collection to add the media to
-        data: the binary media data
-        media_fname: The filename including the extension
-
-    Returns:
-        The media filename after adding it to anki collection
-    """
-    desired_name = media_fname
-
-    # write media to anki database
-    actual_name = col.media.write_data(
-        desired_name,
-        data,
-    )
-
-    return actual_name
 
 
 def backup_collection(col: Collection, backup_folder: str):
@@ -70,9 +53,9 @@ class PreparedCard:
     is_duplicate: bool
 
 
-def _write_fields(note: Note, fields: dict) -> None:
+def _write_fields(note: Note, card: dict) -> None:
     """Write card values onto a note, as the strings anki stores."""
-    for k, v in fields.items():
+    for k, v in card.items():
         note[k] = field_text(v)
 
 
@@ -84,12 +67,26 @@ _MISTAKES = {
 }
 
 
+def find_model(col: Collection, model_name: str) -> NotetypeDict:
+    """Find a model/note type by name.
+
+    Raises:
+        ModelNotFoundError: it doesn't exist
+    """
+    model = col.models.by_name(model_name)
+    if model is None:
+        raise ModelNotFoundError(
+            f"Model '{model_name}' does not exist in your anki collection. Ensure it has been added before using it with hanky."
+        )
+    return model
+
+
 def prepare_card(
     col: Collection,
     deck_name: str,
     model_name: str,
-    allow_duplicates=False,
-    **fields,
+    card: dict,
+    allow_duplicates: bool = False,
 ) -> PreparedCard:
     """Build a note of a given model type and check whether it can be added,
     without adding it or otherwise touching the collection.
@@ -98,24 +95,21 @@ def prepare_card(
         col: The anki collection the card is destined for
         deck_name: the full destination deck name as a seen in anki.
         model_name: the name of the flash card model as seen in anki.
+        card: the card's field values
         allow_duplicates: never report the card as a duplicate. Mistakes in
             the card are still rejected.
-        **fields: the card's field values
 
     Returns:
         A :class:`PreparedCard`
 
     Raises:
-        ValueError: The deck or model don't exist
+        ModelNotFoundError: The model doesn't exist
+        ValueError: The deck doesn't exist
         KeyError: The card is missing a field, or has one the model does not
         InvalidCardError: The first field is blank, or cloze deletions are
             missing or used where they aren't supported
     """
-    model = col.models.by_name(model_name)
-    if model is None:
-        raise ValueError(
-            f"Model '{model_name}' does not exist in your anki collection. Ensure it has been added before using it with hanky."
-        )
+    model = find_model(col, model_name)
     deck_id = col.decks.id(deck_name, create=False)
     if deck_id is None:
         raise ValueError(
@@ -123,39 +117,24 @@ def prepare_card(
         )
 
     expected_fields = col.models.field_names(model)
-    check_field_names(fields, expected_fields)
+    check_field_names(card, expected_fields)
 
-    new_card = col.new_note(model)
-    _write_fields(new_card, fields)
+    note = col.new_note(model)
+    _write_fields(note, card)
 
     # anki's check gives a single result, and only says a card is a duplicate
     # if there is nothing else wrong with it
-    state = new_card.fields_check()
+    state = note.fields_check()
     if state in _MISTAKES:
         raise InvalidCardError(
             describe_mistake(_MISTAKES[state], model_name, expected_fields[0])
         )
     is_duplicate = not allow_duplicates and state == NoteFieldsCheckResult.DUPLICATE
 
-    return PreparedCard(note=new_card, deck_id=deck_id, is_duplicate=is_duplicate)
+    return PreparedCard(note=note, deck_id=deck_id, is_duplicate=is_duplicate)
 
 
-def commit_card(col: Collection, prepared: PreparedCard, **fields) -> None:
-    """Add a prepared note to the collection.
-
-    Args:
-        col: The anki collection to add the card to
-        prepared: the note to add, from :func:`prepare_card`
-        **fields: the card's field values, if they have changed since the
-            card was prepared. Media references are settled between preparing
-            and committing, so the values written then can be stale.
-    """
-    if fields:
-        _write_fields(prepared.note, fields)
-    col.add_note(prepared.note, prepared.deck_id)
-
-
-def commit_card_with_media(
+def commit_card(
     col: Collection,
     prepared: PreparedCard,
     card: dict,
@@ -181,51 +160,18 @@ def commit_card_with_media(
     try:
         for m in media:
             already_had = col.media.have(m.desired_name)
-            actual_fname = add_media(col, m.data, m.desired_name)
+            actual_fname = col.media.write_data(m.desired_name, m.data)
             if not already_had or actual_fname != m.desired_name:
                 introduced.append(actual_fname)
             m.replace_refs(actual_fname, card)
 
-        commit_card(col, prepared, **card)
+        # again, as the media references may have changed since it was prepared
+        _write_fields(prepared.note, card)
+        col.add_note(prepared.note, prepared.deck_id)
     except Exception:
         if introduced:
             col.media.trash_files(introduced)
         raise
-
-
-def add_card(
-    col: Collection,
-    deck_name: str,
-    model_name: str,
-    allow_duplicates=False,
-    **fields,
-) -> bool:
-    """Adds a card of a given model type to a deck.
-
-    A convenience wrapper over :func:`prepare_card` and :func:`commit_card`
-    for callers with no side effects to sequence in between the two.
-
-    Args:
-        col: The anki collection to add the card to
-        deck_name: the full destination deck name as a seen in anki.
-        model_name: the name of the flash card model as seen in anki.
-
-    Returns:
-        A bool, true if the card was successfully added, false otherwise
-
-    Raises:
-        ValueError: The deck or model don't exist
-        KeyError: The card is missing a field, or has one the model does not
-        InvalidCardError: see :func:`prepare_card`
-    """
-    prepared = prepare_card(
-        col, deck_name, model_name, allow_duplicates=allow_duplicates, **fields
-    )
-    if prepared.is_duplicate:
-        return False
-
-    commit_card(col, prepared)
-    return True
 
 
 def add_deck(col: Collection, deck_name: str):

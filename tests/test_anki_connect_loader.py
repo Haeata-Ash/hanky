@@ -141,7 +141,7 @@ def test_nothing_listening_is_an_unreachable_error():
 
 
 def test_no_answer_in_time_is_an_unreachable_error(monkeypatch):
-    monkeypatch.setattr("hanky.anki_connect._TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr("hanky.loaders.anki_connect.client._TIMEOUT_SECONDS", 0.05)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         s.listen()

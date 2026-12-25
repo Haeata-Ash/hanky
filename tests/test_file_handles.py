@@ -1,7 +1,7 @@
 import psutil
 import pytest
 
-from hanky.fs import has_handle
+from hanky.loaders.direct.file_handles import has_handle
 
 
 class _FakeOpenFile:

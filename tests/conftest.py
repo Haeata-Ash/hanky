@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from anki.collection import Collection
 from fake_anki_connect import FakeAnkiConnect, RpcError
-from hanky.anki_connect_loader import AnkiConnectLoader
+from hanky.loaders.anki_connect.loader import AnkiConnectLoader
 from hanky.hanky import HankyPipeline
 from hanky.config import Config
 import hanky.hanky as hanky_module

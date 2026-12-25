@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 
-from hanky.anki_connect import MAX_REQUEST_BYTES, AnkiConnectClient
+from hanky.loaders.anki_connect.client import MAX_REQUEST_BYTES, AnkiConnectClient
 from hanky.config import Config
 from hanky.errors import (
     AnkiConnectAuthenticationError,
@@ -12,9 +12,14 @@ from hanky.errors import (
     InvalidCardError,
     ModelNotFoundError,
 )
-from hanky.loader import ConnectionLostError, Loader
+from hanky.loaders.base import ConnectionLostError, Loader
 from hanky.media import CardMedia
-from hanky.card_fields import Mistake, check_field_names, describe_mistake, field_text
+from hanky.loaders.card_fields import (
+    Mistake,
+    check_field_names,
+    describe_mistake,
+    field_text,
+)
 
 # media is sent as base64, which is a third larger, along with a little else
 MAX_MEDIA_BYTES = (MAX_REQUEST_BYTES - 1024) // 4 * 3
