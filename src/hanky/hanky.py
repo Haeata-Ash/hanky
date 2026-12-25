@@ -289,7 +289,7 @@ class HankyPipeline:
             fail_fast: raise on the first bad card instead of collecting it
             dry_run: run card processors and build the report as normal, but
                 don't create the deck, write media, or add any cards. Duplicate
-                cards will not be found.
+                and invalid cards will not be found.
             verbose: record every added/skipped card's dictionary on the
                 returned report (see :attr:`~hanky.report.LoadReport.records`),
                 for a caller to print or inspect.

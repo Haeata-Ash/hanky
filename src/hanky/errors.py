@@ -23,5 +23,10 @@ class ModelNotFoundError(HankyError):
     """Raised when the requested anki model does not exist in the collection."""
 
 
+class InvalidCardError(HankyError):
+    """Raised when a card's content is almost certainly a mistake, such as a
+    blank first field."""
+
+
 class UnsupportedFileTypeError(HankyError):
     """Raised when no extractor is registered for a file's extension."""

@@ -1,10 +1,11 @@
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, List, Sequence
+from typing import Any, List, Optional, Sequence
 from anki.collection import Collection
 from anki.decks import DeckId
 from anki.notes import Note, NoteFieldsCheckResult
 
+from hanky.errors import InvalidCardError
 from hanky.media import CardMedia
 
 
@@ -60,7 +61,7 @@ class PreparedCard:
         deck_id: the id of the deck the note will be added to
         is_duplicate: whether anki considers this a duplicate of a note
             already in the collection. Always false when duplicates are
-            allowed, since no check is made in that case.
+            allowed.
     """
 
     note: Note
@@ -69,9 +70,38 @@ class PreparedCard:
 
 
 def _write_fields(note: Note, fields: dict) -> None:
-    """Write card values onto a note, as the strings anki stores."""
+    """Write card values onto a note, as the strings anki stores.
+
+    None means there is no value, such as a column missing from a short csv
+    row, so it is written as an empty field.
+    """
     for k, v in fields.items():
-        note[k] = str(v).strip()
+        note[k] = "" if v is None else str(v).strip()
+
+
+def _describe_mistake(
+    state: "NoteFieldsCheckResult.V", model_name: str, first_field: str
+) -> Optional[str]:
+    """Say what is wrong with a card, given the result of anki's check on its
+    fields. None if nothing is, which includes the card being a duplicate."""
+    if state == NoteFieldsCheckResult.EMPTY:
+        return f"The first field '{first_field}' is blank."
+    if state == NoteFieldsCheckResult.MISSING_CLOZE:
+        return (
+            f"'{model_name}' is a cloze note type, but the card has no cloze "
+            f"deletion such as '{{{{c1::answer}}}}'."
+        )
+    if state == NoteFieldsCheckResult.NOTETYPE_NOT_CLOZE:
+        return (
+            f"The card has a cloze deletion, but the note type '{model_name}' "
+            f"doesn't support them."
+        )
+    if state == NoteFieldsCheckResult.FIELD_NOT_CLOZE:
+        return (
+            f"The card has a cloze deletion in a field of '{model_name}' that "
+            f"doesn't support them."
+        )
+    return None
 
 
 def prepare_card(
@@ -88,7 +118,8 @@ def prepare_card(
         col: The anki collection the card is destined for
         deck_name: the full destination deck name as a seen in anki.
         model_name: the name of the flash card model as seen in anki.
-        allow_duplicates: skip the duplicate check entirely
+        allow_duplicates: never report the card as a duplicate. Mistakes in
+            the card are still rejected.
         **fields: the card's field values
 
     Returns:
@@ -97,6 +128,8 @@ def prepare_card(
     Raises:
         ValueError: The deck or model don't exist
         KeyError: The card does not have the required fields for the model
+        InvalidCardError: The first field is blank, or cloze deletions are
+            missing or used where they aren't supported
     """
     model = col.models.by_name(model_name)
     if model is None:
@@ -117,10 +150,13 @@ def prepare_card(
     new_card = col.new_note(model)
     _write_fields(new_card, fields)
 
-    # use anki builtin duplicate detection to check for duplicates
-    is_duplicate = False
-    if not allow_duplicates:
-        is_duplicate = new_card.duplicate_or_empty() == NoteFieldsCheckResult.DUPLICATE
+    # anki's check gives a single result, and only says a card is a duplicate
+    # if there is nothing else wrong with it
+    state = new_card.fields_check()
+    mistake = _describe_mistake(state, model_name, expected_fields[0])
+    if mistake:
+        raise InvalidCardError(mistake)
+    is_duplicate = not allow_duplicates and state == NoteFieldsCheckResult.DUPLICATE
 
     return PreparedCard(note=new_card, deck_id=deck_id, is_duplicate=is_duplicate)
 
@@ -201,6 +237,7 @@ def add_card(
     Raises:
         ValueError: The deck or model don't exist
         KeyError: The card does not have the required fields for the model
+        InvalidCardError: see :func:`prepare_card`
     """
     prepared = prepare_card(
         col, deck_name, model_name, allow_duplicates=allow_duplicates, **fields

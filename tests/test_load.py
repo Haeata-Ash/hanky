@@ -1,8 +1,9 @@
+import re
 from types import MappingProxyType
 
 import pytest
 
-from hanky.errors import ModelNotFoundError
+from hanky.errors import InvalidCardError, ModelNotFoundError
 from hanky.processors import CardProcessingException
 
 
@@ -209,3 +210,116 @@ def test_import_from_source_empty_source_adds_nothing_but_creates_the_deck(app):
     assert report.total == 0
     assert app.loader._col.note_count() == 0
     assert app.loader._col.decks.id("French", create=False) is not None
+
+
+INVALID_CARDS = [
+    pytest.param("Basic", {"Front": "", "Back": "dog"}, "'Front'.*blank", id="blank"),
+    pytest.param(
+        "Basic", {"Front": " <br> ", "Back": "dog"}, "'Front'.*blank", id="only-markup"
+    ),
+    pytest.param(
+        "Cloze",
+        {"Text": "le chien", "Back Extra": ""},
+        "'Cloze'.*no cloze deletion",
+        id="missing-cloze",
+    ),
+    pytest.param(
+        "Basic",
+        {"Front": "le {{c1::chien}}", "Back": "dog"},
+        "'Basic'.*doesn't support",
+        id="cloze-in-a-basic-note",
+    ),
+    pytest.param(
+        "Cloze",
+        {"Text": "le {{c1::chien}}", "Back Extra": "{{c1::dog}}"},
+        "field.*doesn't support",
+        id="cloze-in-the-wrong-field",
+    ),
+]
+
+
+@pytest.mark.parametrize("allow_duplicates", [False, True])
+@pytest.mark.parametrize("model, card, reason", INVALID_CARDS)
+def test_an_invalid_card_fails_with_a_reason(
+    app, model, card, reason, allow_duplicates
+):
+    app._model = model
+    app.config.ALLOW_DUPLICATES = allow_duplicates
+
+    report = app.import_from_source([card], "French")
+
+    assert (report.added, report.skipped, report.failed) == (0, 0, 1)
+    assert re.search(reason, report.errors[0].detail)
+    assert app.loader._col.note_count() == 0
+
+
+def test_an_invalid_card_does_not_stop_the_rest_of_the_load(app):
+    source = [
+        {"Front": "bonjour", "Back": "hello"},
+        {"Front": "", "Back": "dog"},
+        {"Front": "chat", "Back": "cat"},
+    ]
+
+    report = app.import_from_source(source, "French")
+
+    assert (report.added, report.failed) == (2, 1)
+
+
+def test_fail_fast_raises_on_the_first_invalid_card(app):
+    source = [
+        {"Front": "bonjour", "Back": "hello"},
+        {"Front": "", "Back": "dog"},
+        {"Front": "chat", "Back": "cat"},
+    ]
+
+    with pytest.raises(InvalidCardError, match="blank"):
+        app.import_from_source(source, "French", fail_fast=True)
+
+    assert app.loader._col.note_count() == 1
+
+
+def test_allow_duplicates_still_adds_duplicates(app):
+    app.config.ALLOW_DUPLICATES = True
+    card = {"Front": "bonjour", "Back": "hello"}
+
+    report = app.import_from_source([card, card], "French")
+
+    assert (report.added, report.skipped, report.failed) == (2, 0, 0)
+
+
+def test_a_valid_cloze_card_is_added(app):
+    app._model = "Cloze"
+
+    report = app.import_from_source(
+        [{"Text": "le {{c1::chien}}", "Back Extra": "dog"}], "French"
+    )
+
+    assert report.added == 1
+
+
+def test_a_duplicate_which_is_also_invalid_fails_rather_than_being_skipped(app):
+    source = [
+        {"Front": "chien", "Back": "dog"},
+        {"Front": "chien", "Back": "{{c1::dog}}"},
+    ]
+
+    report = app.import_from_source(source, "French")
+
+    assert (report.added, report.skipped, report.failed) == (1, 0, 1)
+
+
+def test_a_short_csv_row_with_no_first_field_fails(app, tmp_path):
+    fpath = tmp_path / "French.csv"
+    fpath.write_text("Back,Front\ndog\n")
+
+    report = app.import_from_file(str(fpath))
+
+    assert (report.added, report.failed) == (0, 1)
+    assert "'Front' is blank" in report.errors[0].detail
+
+
+def test_a_none_value_is_written_as_an_empty_field(app):
+    app.import_from_source([{"Front": "chien", "Back": None}], "French")
+
+    col = app.loader._col
+    assert col.get_note(col.find_notes("")[0])["Back"] == ""

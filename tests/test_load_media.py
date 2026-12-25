@@ -173,3 +173,18 @@ def test_media_the_collection_already_had_is_not_taken_back_out(app, monkeypatch
 
     assert report.failed == 1
     assert col.media.have(shared.desired_name)
+
+
+def test_an_invalid_card_leaves_no_media_behind(app):
+    def add_audio(card):
+        media = CardMedia(b"audio", ".mp3")
+        card["Back"] = f"{card['Back']} {media.media_ref}"
+        return card, media
+
+    app.register_card_processor(add_audio)
+
+    report = app.import_from_source([{"Front": "", "Back": "dog"}], "French")
+
+    assert report.failed == 1
+    # nothing was written in the first place, not merely unreferenced
+    assert list(Path(app.loader._col.media.dir()).iterdir()) == []
