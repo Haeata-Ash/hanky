@@ -3,7 +3,17 @@ on:
     tags: ["[0-9]*"]
 
 jobs:
+  # first, as a version can't be reused once it is on PyPI
+  check-release-notes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/release_notes.py "$GITHUB_REF_NAME"
+
   publish:
+    needs: check-release-notes
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -15,3 +25,20 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv build
       - run: uv publish --trusted-publishing always
+
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/release_notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+      - run: |
+          # such as 0.8.0.dev1 or 0.8.0rc1
+          prerelease=false
+          case "$GITHUB_REF_NAME" in *[a-z]*) prerelease=true ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" --prerelease="$prerelease"

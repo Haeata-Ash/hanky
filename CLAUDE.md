@@ -14,7 +14,11 @@ uv run ruff format . && uv run ruff check .  # format, lint
 uv run mypy src/hanky  # type check
 ```
 
-CI runs all of these, with tests on Python 3.11 to 3.13. Versions come from git tags (hatch-vcs); pushing a version tag publishes to PyPI.
+CI runs all of these, with tests on Python 3.11 to 3.13. Versions come from git tags (hatch-vcs).
+
+## Releases
+
+Add any change users will notice to `CHANGELOG.md` under `## Unreleased`, in the same pull request. To release, rename that heading to the version, add a new empty `## Unreleased` above it, and merge that. Then push a tag for the version: this publishes to PyPI and creates the GitHub release from the version's section, or fails before publishing if there isn't one.
 
 ## Architecture
 
