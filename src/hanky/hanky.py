@@ -2,6 +2,7 @@ import warnings
 from contextlib import contextmanager
 from pathlib import Path
 from typing import (
+    Any,
     Callable,
     Dict,
     Iterable,
@@ -10,28 +11,21 @@ from typing import (
     Mapping,
     Optional,
     Sequence,
+    TYPE_CHECKING,
 )
 
-from anki.collection import Collection
-
-from hanky.anki_utils import (
-    add_deck,
-    backup_collection,
-    commit_card_with_media,
-    prepare_card,
-)
 from hanky.processors import CardProcessingException, CardProcessor
 from hanky.cli import make_parser
 from hanky.config import Config
-from hanky.errors import (
-    CollectionInUseError,
-    CollectionNotFoundError,
-    ModelNotFoundError,
-    UnsupportedFileTypeError,
-)
-from hanky.fs import DEFAULT_EXTRACTORS, Extractor, has_handle, make_file_extractor
+from hanky.direct_loader import DirectLoader
+from hanky.errors import SessionNotSupportedError, UnsupportedFileTypeError
+from hanky.fs import DEFAULT_EXTRACTORS, Extractor, make_file_extractor
+from hanky.loader import Loader
 from hanky.media import CardMedia
 from hanky.report import CardRecord, CardStatus, LoadReport, print_report
+
+if TYPE_CHECKING:
+    from anki.collection import Collection
 
 _DEFAULT_CONFIG_PATH = Path("~/.config/hanky/hanky.toml").expanduser()
 
@@ -48,8 +42,8 @@ def _warn_renamed(old: str, new: str) -> None:
 
 
 class HankyPipeline:
-    """An ETL style pipeline for adding flash cards to anki. The class manages
-    interactions with the anki collection and exposes a simplified interface
+    """An ETL style pipeline for adding flash cards to anki. The class runs
+    cards from their source to its loader, and exposes a simplified interface
     for adding transformation logic. Optionally runnable as a CLI application.
 
     Cards are added using the anki model/note type the pipeline was constructed
@@ -63,10 +57,17 @@ class HankyPipeline:
     Attributes:
         config: the pipeline's Config object, lazy loaded if not provided
         processors: list of user defined card processor callables, in registration order
+        loader: puts finished cards into anki
         extractors: dictionary of file extensions mapped to a function which reads card data
     """
 
-    def __init__(self, model: str, *, config: Optional[Config] = None):
+    def __init__(
+        self,
+        model: str,
+        *,
+        config: Optional[Config] = None,
+        loader: Optional[Loader[Any]] = None,
+    ):
         """Initializes a HankyPipeline application object
 
         Note: if no config object is provided, hanky will try load from the default config location,
@@ -75,6 +76,8 @@ class HankyPipeline:
         Args:
             model: the name of the anki model/note type to create cards with
             config: custom config object
+            loader: how to put cards into anki, defaults to a
+                :class:`~hanky.direct_loader.DirectLoader`
         """
         if not isinstance(model, str):
             raise TypeError(
@@ -83,7 +86,7 @@ class HankyPipeline:
 
         self._config = config
 
-        self._col: Optional[Collection] = None
+        self.loader: Loader[Any] = loader if loader is not None else DirectLoader()
         self._model = model
         self.processors: List[CardProcessor] = list()
         self.extractors: Dict[str, Callable[[str], Iterator[dict]]] = dict()
@@ -111,59 +114,8 @@ class HankyPipeline:
 
         return self._config
 
-    def _open_collection(self) -> Collection:
-        """Open the anki collection object if its not already open.
-
-        **The collection must be closed** with :meth:`_close_collection`, since
-        it opens an sqlite db conn under the hood
-
-        First access will raise an error if another process has a handle for
-        the collection, or if hanky lacks the permissions to check for one at
-        all (in which case it refuses to open the collection rather than
-        assume it's safe to do so).
-        """
-        if not self._col:
-            db_path = Path(self.config.ANKI_DB_PATH).expanduser().absolute()
-
-            if not db_path.exists() or not db_path.is_file():
-                raise CollectionNotFoundError(
-                    f"'{db_path}' either does not exist or is not a file. Please check the provided path to the anki collection."
-                )
-
-            if self.config.DO_SAFETY_CHECK:
-                try:
-                    in_use = has_handle(self.config.ANKI_DB_PATH)
-                except RuntimeError as e:
-                    raise CollectionInUseError(
-                        f"Could not verify that no other process has the anki "
-                        f"collection open ({e}). Refusing to open it, since "
-                        f"doing so while another process (e.g. Anki itself) "
-                        f"has it open risks database corruption. Set "
-                        f"DO_SAFETY_CHECK=false in your config to bypass this "
-                        f"check."
-                    ) from e
-
-                if in_use:
-                    raise CollectionInUseError(
-                        "At least one other process is using the anki database. "
-                        "Ensure the Anki application is closed before using Hanky "
-                        "to avoid possible database corruption."
-                    )
-
-            self._col = Collection(str(db_path))
-
-        return self._col
-
-    def _close_collection(self):
-        """Close the anki collection and its underlying sqlite conn."""
-        if self._col is not None:
-            self._col.close()
-        # drop the reference so a closed collection is never handed back out
-        # and a later session can re-open cleanly
-        self._col = None
-
     @contextmanager
-    def session(self) -> Iterator[Collection]:
+    def session(self) -> "Iterator[Collection]":
         """Opens the anki collection if it isn't already open, and closes it on exit
         including when the body raises. Any exception from the body propagates unchanged.
 
@@ -172,17 +124,23 @@ class HankyPipeline:
 
         Yields:
             The open anki :class:`~anki.collection.Collection`.
+
+        Raises:
+            SessionNotSupportedError: the pipeline's loader is not a
+                :class:`~hanky.direct_loader.DirectLoader`
         """
-        # duplicated boolean because mypy wasn't
-        # seeing was_opened_here
-        was_opened_here = self._col is None
-        if self._col is None:
-            self._col = self._open_collection()
-        try:
-            yield self._col
-        finally:
-            if was_opened_here:
-                self._close_collection()
+        # Checks for a specific loader because only the direct loader has an open
+        # collection to hand out. Putting session() on the Loader interface would
+        # make every other loader implement it just to refuse. It stays on the
+        # pipeline because existing scripts call it here.
+        if not isinstance(self.loader, DirectLoader):
+            raise SessionNotSupportedError(
+                f"session() gives direct access to the anki collection, which "
+                f"{type(self.loader).__name__} does not open. Use DirectLoader "
+                f"if your script needs it."
+            )
+        with self.loader.session(self.config) as col:
+            yield col
 
     def register_extractor(
         self, file_ext: str, extractor: Extractor, is_text=True, **fopen_kwargs
@@ -345,15 +303,11 @@ class HankyPipeline:
             Exception: if ``fail_fast`` is set, whatever a bad card raised
         """
 
-        with self.session() as col:
-            model = col.models.by_name(self._model)
-            if not model:
-                raise ModelNotFoundError(
-                    f"Model '{self._model}' does not exist in your anki collection. Ensure it has been added before using it with hanky."
-                )
+        with self.loader.open(self.config):
+            self.loader.check_model(self._model)
 
             if not dry_run:
-                add_deck(col, deck_name)
+                self.loader.ensure_deck(deck_name)
 
             added = 0
             skipped = 0
@@ -378,19 +332,15 @@ class HankyPipeline:
                     else:
                         # settle everything that could reject this card before
                         # writing any of its media
-                        prepared = prepare_card(
-                            col,
-                            deck_name,
-                            self._model,
-                            allow_duplicates=self.config.ALLOW_DUPLICATES,
-                            **card,
+                        prepared = self.loader.prepare_card(
+                            deck_name, self._model, card
                         )
 
                         if prepared.is_duplicate:
                             skipped += 1
                             card_status = "skipped"
                         else:
-                            commit_card_with_media(col, prepared, card, media)
+                            self.loader.commit_card(prepared, card, media)
                             added += 1
                             card_status = "added"
 
@@ -509,9 +459,8 @@ class HankyPipeline:
 
         report = LoadReport()
 
-        # open collection session once, nested calls in import_from_file
-        # will reuse the session
-        with self.session() as _:
+        # open the loader once, nested calls in import_from_file will reuse it
+        with self.loader.open(self.config):
             for path in _glob(root, glob_pattern, recursive):
                 if path.is_file():
                     path = path.relative_to(root)
@@ -541,9 +490,9 @@ class HankyPipeline:
         return report
 
     def run(self) -> None:
-        """Run the HankyPipeline object as a CLI application. This method
-        performs a backup of the current anki collection, unless run with
-        ``--dry-run``.
+        """Run the HankyPipeline object as a CLI application. With
+        the default loader, this method performs a backup of the current anki
+        collection, unless run with ``--dry-run``.
 
         """
         _run_app(self)
@@ -577,9 +526,7 @@ def _run_app(app: HankyPipeline, args: Optional[Sequence[str]] = None):
     dry_run = parsed_args.dry_run
     if dry_run:
         print("Dry run: no changes will be made to your anki collection.")
-    else:
-        with app.session() as col:
-            backup_collection(col, app.config.BACKUP_FOLDER)
+    app.loader.before_run(app.config, dry_run)
 
     verbose = parsed_args.verbose
 

@@ -40,6 +40,5 @@ def app(tmp_path, fake_default_config, fake_default_backup_folder):
             BACKUP_FOLDER=str(tmp_path / "backups"),
         ),
     )
-    _ = app._open_collection()
-    yield app
-    app._close_collection()
+    with app.session():
+        yield app

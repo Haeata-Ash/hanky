@@ -1,4 +1,5 @@
 from .hanky import HankyPipeline as HankyPipeline
+from .direct_loader import DirectLoader as DirectLoader
 from .media import CardMedia as CardMedia
 from .report import CardRecord as CardRecord
 from .report import LoadReport as LoadReport
@@ -8,4 +9,5 @@ from .errors import ConfigError as ConfigError
 from .errors import CollectionInUseError as CollectionInUseError
 from .errors import CollectionNotFoundError as CollectionNotFoundError
 from .errors import ModelNotFoundError as ModelNotFoundError
+from .errors import SessionNotSupportedError as SessionNotSupportedError
 from .errors import UnsupportedFileTypeError as UnsupportedFileTypeError

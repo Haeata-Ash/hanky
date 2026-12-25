@@ -16,7 +16,7 @@ def test_import_from_dir_builds_deck_names_from_the_directory_hierarchy(app, tmp
 
     report = app.import_from_dir(str(root), "*.csv", recursive=True)
 
-    col = app._open_collection()
+    col = app.loader._col
     assert col.decks.id("french::animals", create=False) is not None
     assert col.decks.id("french::grammar::passe_compose", create=False) is not None
     assert report.added == 2
@@ -34,7 +34,7 @@ def test_import_from_dir_recursive_flag_and_glob_control_which_files_load(
 
     shallow = app.import_from_dir(str(root), "*.csv", recursive=False)
 
-    col = app._open_collection()
+    col = app.loader._col
     assert shallow.added == 1
     assert col.decks.id("french::top", create=False) is not None
     assert col.decks.id("french::sub::deep", create=False) is None

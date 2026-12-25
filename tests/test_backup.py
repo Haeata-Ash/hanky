@@ -10,7 +10,7 @@ def _backup_files(folder) -> list[Path]:
 
 
 def test_backup_collection_writes_a_backup_file(app):
-    col = app._open_collection()
+    col = app.loader._col
 
     backup_collection(col, app.config.BACKUP_FOLDER)
 
@@ -18,7 +18,7 @@ def test_backup_collection_writes_a_backup_file(app):
 
 
 def test_backup_collection_writes_to_the_given_folder(app, tmp_path):
-    col = app._open_collection()
+    col = app.loader._col
     backup_folder = tmp_path / "my_backups"
 
     backup_collection(col, str(backup_folder))
@@ -29,7 +29,7 @@ def test_backup_collection_writes_to_the_given_folder(app, tmp_path):
 
 
 def test_backup_collection_creates_the_folder_if_missing(app, tmp_path):
-    col = app._open_collection()
+    col = app.loader._col
     backup_folder = tmp_path / "does" / "not" / "exist"
     assert not backup_folder.exists()
 
@@ -40,7 +40,7 @@ def test_backup_collection_creates_the_folder_if_missing(app, tmp_path):
 
 
 def test_backup_collection_raises_when_backup_fails(app, monkeypatch):
-    col = app._open_collection()
+    col = app.loader._col
     monkeypatch.setattr(col, "create_backup", lambda **kwargs: False)
 
     with pytest.raises(RuntimeError):

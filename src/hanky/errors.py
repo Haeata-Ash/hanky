@@ -14,6 +14,11 @@ class CollectionNotFoundError(HankyError):
     """Raised when the configured anki collection path is missing or not a file."""
 
 
+class SessionNotSupportedError(HankyError):
+    """Raised when a session is requested from a pipeline whose loader doesn't
+    open the anki collection itself."""
+
+
 class ModelNotFoundError(HankyError):
     """Raised when the requested anki model does not exist in the collection."""
 

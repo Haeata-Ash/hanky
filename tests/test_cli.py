@@ -100,7 +100,7 @@ def test_pipe_defaults_the_deck_to_the_filename(app, tmp_path):
 
     _run_app(app, ["pipe", str(fpath), "--model", "Basic"])
 
-    assert app._open_collection().decks.id("French", create=False) is not None
+    assert app.loader._col.decks.id("French", create=False) is not None
 
 
 def test_pipe_dry_run_skips_backup_and_leaves_the_collection_untouched(app, tmp_path):
@@ -109,6 +109,15 @@ def test_pipe_dry_run_skips_backup_and_leaves_the_collection_untouched(app, tmp_
 
     _run_app(app, ["pipe", str(fpath), "--model", "Basic", "--dry-run"])
 
-    assert app._open_collection().decks.id("French", create=False) is None
-    assert app._open_collection().note_count() == 0
+    assert app.loader._col.decks.id("French", create=False) is None
+    assert app.loader._col.note_count() == 0
     assert _backup_files(app.config.BACKUP_FOLDER) == []
+
+
+def test_pipe_backs_up_the_collection_before_loading(app, tmp_path):
+    fpath = tmp_path / "French.csv"
+    _write_csv(fpath, [("chien", "dog")])
+
+    _run_app(app, ["pipe", str(fpath)])
+
+    assert len(_backup_files(app.config.BACKUP_FOLDER)) == 1
