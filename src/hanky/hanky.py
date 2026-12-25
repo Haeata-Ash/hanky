@@ -333,7 +333,7 @@ class HankyPipeline:
                         # settle everything that could reject this card before
                         # writing any of its media
                         prepared = self.loader.prepare_card(
-                            deck_name, self._model, card
+                            deck_name, self._model, card, media
                         )
 
                         if prepared.is_duplicate:

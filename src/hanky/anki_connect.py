@@ -6,6 +6,7 @@ See https://github.com/FooSoft/anki-connect/blob/master/API_V1.md
 import http.client
 import itertools
 import json
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -20,6 +21,12 @@ from hanky.errors import (
 )
 
 _TIMEOUT_SECONDS = 30
+
+# how long to wait for work AnkiConnect does in the background
+_OPERATION_TIMEOUT_SECONDS = 300
+
+# the largest request AnkiConnect accepts
+MAX_REQUEST_BYTES = 16 * 1024 * 1024
 
 _UNKNOWN_METHOD = -32601
 
@@ -65,16 +72,37 @@ class AnkiConnectClient:
         if error is not None:
             if error.get("code") == _UNKNOWN_METHOD:
                 raise self._outdated()
-            data = error.get("data") or {}
-            raise AnkiConnectError(
-                f"AnkiConnect could not complete '{method}': {error.get('message')}",
-                error_type=data.get("type"),
-            )
+            raise _failed(method, error)
         if reply.get("id") != request_id or "result" not in reply:
             raise AnkiConnectError(
                 f"AnkiConnect sent a reply to '{method}' that doesn't match the request."
             )
         return reply["result"]
+
+    def wait_for(self, operation: dict) -> Any:
+        """Wait for work AnkiConnect does in the background to finish.
+
+        Args:
+            operation: what the method which started the work returned
+
+        Raises:
+            AnkiConnectError: the work failed, or didn't finish in time
+        """
+        method = operation["method"]
+        deadline = time.monotonic() + _OPERATION_TIMEOUT_SECONDS
+        delay = 0.01
+        while True:
+            status = self.call("operations.get", operationId=operation["operationId"])
+            if status["state"] == "succeeded":
+                return status["result"]
+            if status["state"] in ("failed", "cancelled"):
+                raise _failed(method, status["error"])
+            if time.monotonic() >= deadline:
+                raise AnkiConnectUnreachableError(
+                    f"AnkiConnect did not finish '{method}' in time."
+                )
+            time.sleep(delay)
+            delay = min(delay * 2, 1)
 
     def _post(self, body: dict) -> dict:
         request = urllib.request.Request(
@@ -120,3 +148,11 @@ class AnkiConnectClient:
             f"AnkiConnect API. Update the AnkiConnect add-on in Anki, then "
             f"restart Anki."
         )
+
+
+def _failed(method: str, error: dict) -> AnkiConnectError:
+    data = error.get("data") or {}
+    return AnkiConnectError(
+        f"AnkiConnect could not complete '{method}': {error.get('message')}",
+        error_type=data.get("type"),
+    )

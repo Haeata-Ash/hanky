@@ -56,7 +56,13 @@ class Loader(ABC, Generic[PreparedT]):
         """Create a deck, unless it already exists."""
 
     @abstractmethod
-    def prepare_card(self, deck_name: str, model_name: str, card: dict) -> PreparedT:
+    def prepare_card(
+        self,
+        deck_name: str,
+        model_name: str,
+        card: dict,
+        media: Sequence[CardMedia],
+    ) -> PreparedT:
         """Settle everything that could reject a card, without changing
         anything in Anki. Raises if the card can't be added."""
 

@@ -1,13 +1,17 @@
-from contextlib import contextmanager
+import base64
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 
-from hanky.anki_connect import AnkiConnectClient
+from hanky.anki_connect import MAX_REQUEST_BYTES, AnkiConnectClient
 from hanky.config import Config
 from hanky.errors import AnkiConnectError, InvalidCardError, ModelNotFoundError
 from hanky.loader import Loader
 from hanky.media import CardMedia
 from hanky.validation import Mistake, check_field_names, describe_mistake, field_text
+
+# media is sent as base64, which is a third larger, along with a little else
+MAX_MEDIA_BYTES = (MAX_REQUEST_BYTES - 1024) // 4 * 3
 
 _MISTAKES = {
     "emptyFirstField": Mistake.BLANK_FIRST_FIELD,
@@ -54,6 +58,8 @@ class _Connection:
 class AnkiConnectLoader(Loader[_PreparedNote]):
     """Adds cards to the running Anki application, through the AnkiConnect
     add-on. Cards go to whichever profile is open, and no backup is made.
+
+    Media of more than about 12 MB is too large for AnkiConnect.
     """
 
     def __init__(
@@ -140,9 +146,16 @@ class AnkiConnectLoader(Loader[_PreparedNote]):
         connection.deck_ids[deck_name] = deck["id"]
 
     def prepare_card(
-        self, deck_name: str, model_name: str, card: dict
+        self,
+        deck_name: str,
+        model_name: str,
+        card: dict,
+        media: Sequence[CardMedia],
     ) -> _PreparedNote:
         connection = self._connected()
+        for m in media:
+            _check_size(m)
+
         note_type = connection.note_types[model_name]
         # AnkiConnect ignores missing fields
         check_field_names(card, note_type.fields)
@@ -176,13 +189,44 @@ class AnkiConnectLoader(Loader[_PreparedNote]):
     def commit_card(
         self, prepared: _PreparedNote, card: dict, media: Sequence[CardMedia]
     ) -> None:
-        if media:
-            raise AnkiConnectError(
-                "The card has media, which can't be added through AnkiConnect yet. "
-                "Use DirectLoader for cards with media."
+        connection = self._connected()
+        introduced: List[str] = []
+        try:
+            for m in media:
+                # anki may add to the end of the name, so look for those too
+                stem = m.desired_name.rpartition(".")[0]
+                already_had = connection.call("media.list", pattern=f"{stem}*")
+                stored = connection.client.wait_for(
+                    connection.call(
+                        "media.store",
+                        filename=m.desired_name,
+                        source={"data": base64.b64encode(m.data).decode("ascii")},
+                        # keeps the name if the content is the same
+                        collision="rename",
+                    )
+                )
+                if stored["filename"] not in already_had:
+                    introduced.append(stored["filename"])
+                m.replace_refs(stored["filename"], card)
+
+            connection.call(
+                "notes.create", **{**prepared.note, "fields": _fields(card)}
             )
-        self._connected().call(
-            "notes.create", **{**prepared.note, "fields": _fields(card)}
+        except Exception:
+            for filename in introduced:
+                # why the card failed matters more than failing to tidy up
+                with suppress(AnkiConnectError):
+                    connection.call("media.delete", filename=filename)
+            raise
+
+
+def _check_size(media: CardMedia) -> None:
+    """Check that media fits in a request to AnkiConnect."""
+    if len(media.data) > MAX_MEDIA_BYTES:
+        raise AnkiConnectError(
+            f"The card's media is too large for AnkiConnect: "
+            f"{len(media.data) / 1_000_000:.1f} MB, when the limit is "
+            f"{MAX_MEDIA_BYTES / 1_000_000:.1f} MB."
         )
 
 

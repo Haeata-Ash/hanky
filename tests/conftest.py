@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 from anki.collection import Collection
-from fake_anki_connect import FakeAnkiConnect
+from fake_anki_connect import FakeAnkiConnect, RpcError
 from hanky.anki_connect_loader import AnkiConnectLoader
 from hanky.hanky import HankyPipeline
 from hanky.config import Config
@@ -89,6 +89,15 @@ class DirectAnki:
     def media_names(self) -> list[str]:
         return [f.name for f in Path(self._col.media.dir()).iterdir()]
 
+    def add_media(self, name, data):
+        assert self._col.media.write_data(name, data) == name
+
+    def fail_to_add_notes(self, monkeypatch):
+        def add_note(*args, **kwargs):
+            raise RuntimeError("db went away")
+
+        monkeypatch.setattr(type(self._col), "add_note", add_note)
+
     def notes(self) -> list[dict]:
         return [dict(self._col.get_note(i).items()) for i in self._col.find_notes("")]
 
@@ -104,6 +113,12 @@ class FakeAnki:
 
     def media_names(self) -> list[str]:
         return list(self._fake.media)
+
+    def add_media(self, name, data):
+        self._fake.media[name] = data
+
+    def fail_to_add_notes(self, monkeypatch):
+        self._fake.errors["notes.create"] = RpcError(-32603, "internalError", "Oops.")
 
     def notes(self) -> list[dict]:
         return [note["fields"] for note in self._fake.notes]

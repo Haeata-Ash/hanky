@@ -4,6 +4,9 @@ Follows the v1 API documentation and, where that is silent, the add-on's
 source. Everything is kept in memory.
 """
 
+import base64
+import fnmatch
+import hashlib
 import html
 import json
 import re
@@ -13,11 +16,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CLOZE = re.compile(r"\{\{c\d+::")
 
+MAX_REQUEST_BYTES = 16 * 1024 * 1024
+
 # the parameters each method accepts: the real API rejects any others
 METHODS = {
     "collection.get": set(),
     "decks.create": {"name"},
     "noteTypes.get": {"noteType"},
+    "media.store": {"filename", "source", "collision"},
+    "media.list": {"pattern"},
+    "media.delete": {"filename"},
     "notes.validate": {"note"},
     "notes.create": {
         "noteType",
@@ -69,6 +77,12 @@ class FakeAnkiConnect:
     decks: dict[str, str] = field(default_factory=lambda: {"Default": "1"})
     notes: list[dict] = field(default_factory=list)
     media: dict[str, bytes] = field(default_factory=dict)
+    # errors to give instead of doing what is asked, by method. For media.store
+    # it is the operation which fails, after the request is accepted.
+    errors: dict[str, RpcError] = field(default_factory=dict)
+    # how many times an operation is reported as running before it finishes
+    polls_until_done: int = 1
+    operations: dict[str, dict] = field(default_factory=dict)
     # every (method, params) received
     calls: list[tuple[str, dict]] = field(default_factory=list)
 
@@ -110,6 +124,9 @@ class FakeAnkiConnect:
         if self.api_key and authorization != f"Bearer {self.api_key}":
             return 401, None
 
+        if len(body) > MAX_REQUEST_BYTES:
+            return 413, None
+
         request = json.loads(body)
         reply = {"jsonrpc": "2.0", "id": request["id"]}
         try:
@@ -120,6 +137,8 @@ class FakeAnkiConnect:
 
     def call(self, method, params):
         self.calls.append((method, params))
+        if method == "operations.get":
+            return self.poll(**params)
         if method not in METHODS:
             raise RpcError(-32601, "methodNotFound", "Unknown method.")
         params = dict(params)
@@ -130,10 +149,53 @@ class FakeAnkiConnect:
             raise RpcError(1004, "collectionUnavailable", "Collection unavailable.")
         if session is not None and session != self.session:
             raise RpcError(1005, "staleSession", "Collection session changed.")
+        if method in self.errors and method != "media.store":
+            raise self.errors[method]
         return getattr(self, "do_" + method.replace(".", "_"))(**params)
 
     def do_collection_get(self):
         return {"profile": self.profile, "session": self.session, "scheduler": "fsrs"}
+
+    def do_media_store(self, filename, source, collision="rename"):
+        assert collision == "rename"
+        id = f"operation-{len(self.operations) + 1}"
+        operation = {"operationId": id, "polls": self.polls_until_done}
+        if "media.store" in self.errors:
+            operation["error"] = self.errors["media.store"].reply
+        else:
+            data = base64.b64decode(source["data"], validate=True)
+            # as anki does: identical content keeps its name, other content
+            # under a taken name is given a new one
+            if self.media.get(filename, data) != data:
+                stem, ext = filename.rsplit(".", 1)
+                filename = f"{stem}-{hashlib.sha1(data).hexdigest()}.{ext}"
+            self.media[filename] = data
+            operation["result"] = {
+                "filename": filename,
+                "status": "stored",
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+        self.operations[id] = operation
+        return {"operationId": id, "method": "media.store", "session": self.session}
+
+    def poll(self, operationId):
+        operation = self.operations[operationId]
+        base = {"operationId": operationId, "method": "media.store"}
+        if operation["polls"] > 0:
+            operation["polls"] -= 1
+            return {**base, "state": "running"}
+        if "error" in operation:
+            return {**base, "state": "failed", "error": operation["error"]}
+        return {**base, "state": "succeeded", "result": operation["result"]}
+
+    def do_media_list(self, pattern="*"):
+        return sorted(n for n in self.media if fnmatch.fnmatchcase(n, pattern))
+
+    def do_media_delete(self, filename):
+        if filename not in self.media:
+            raise RpcError(1001, "notFound", "Media file not found.")
+        del self.media[filename]
+        return {"changed": True}
 
     def do_decks_create(self, name):
         id = self.decks.setdefault(name, str(len(self.decks) + 1))

@@ -126,7 +126,13 @@ class DirectLoader(Loader[PreparedCard]):
         col, _ = self._opened()
         add_deck(col, deck_name)
 
-    def prepare_card(self, deck_name: str, model_name: str, card: dict) -> PreparedCard:
+    def prepare_card(
+        self,
+        deck_name: str,
+        model_name: str,
+        card: dict,
+        media: Sequence[CardMedia],
+    ) -> PreparedCard:
         col, config = self._opened()
         return prepare_card(
             col,

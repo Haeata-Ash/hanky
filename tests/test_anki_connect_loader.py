@@ -5,6 +5,7 @@ import socket
 from pathlib import Path
 
 import pytest
+from fake_anki_connect import RpcError
 
 from hanky import AnkiConnectLoader, CardMedia, Config, HankyPipeline
 from hanky.errors import (
@@ -165,20 +166,97 @@ def test_the_same_first_field_in_another_note_type_is_not_a_duplicate(
     assert _load(app).added == 1
 
 
-def test_a_card_with_media_fails_and_is_not_added(app, anki):
-    media = CardMedia(b"audio", ".mp3")
+@pytest.fixture
+def add_audio(app):
+    """Attach the given media to every card."""
 
-    def add_audio(card):
-        card["Back"] = media.media_ref
-        return card, media
+    def register(*media):
+        def add(card):
+            card["Back"] = " ".join(m.media_ref for m in media)
+            return card, list(media)
 
-    app.register_card_processor(add_audio)
+        app.register_card_processor(add)
+
+    return register
+
+
+def test_media_is_sent_as_data_and_stored_before_the_card(app, anki_connect, add_audio):
+    add_audio(CardMedia(b"audio", ".mp3"))
+    # the store is still running the first few times the loader asks
+    anki_connect.polls_until_done = 3
+
+    assert _load(app).added == 1
+
+    methods = [method for method, _ in anki_connect.calls]
+    (store,) = [p for method, p in anki_connect.calls if method == "media.store"]
+    assert store["source"] == {"data": "YXVkaW8="}
+    assert methods[-1] == "notes.create"
+    assert methods.count("operations.get") == 4
+
+
+def test_a_failed_store_fails_only_that_card(app, anki, anki_connect, add_audio):
+    add_audio(CardMedia(b"audio", ".mp3"))
+    anki_connect.errors["media.store"] = RpcError(1012, "ioError", "Disk full.")
+
+    assert _load(app).failed == 1
+    assert anki.notes() == []
+
+    del anki_connect.errors["media.store"]
+    assert _load(app).added == 1
+
+
+def test_media_stored_before_another_file_fails_is_taken_back_out(
+    app, anki, anki_connect, add_audio, monkeypatch
+):
+    one, two = CardMedia(b"one", ".mp3"), CardMedia(b"two", ".mp3")
+    add_audio(one, two)
+    store = anki_connect.do_media_store
+
+    def fail_on_the_second(filename, **params):
+        if filename == two.desired_name:
+            raise RpcError(1012, "ioError", "Disk full.")
+        return store(filename, **params)
+
+    monkeypatch.setattr(anki_connect, "do_media_store", fail_on_the_second)
 
     report = _load(app)
 
-    assert (report.added, report.failed) == (0, 1)
-    assert "media" in report.errors[0].detail
-    assert anki.notes() == []
+    assert "Disk full" in report.errors[0].detail
+    assert anki.media_names() == []
+
+
+def test_the_original_error_is_reported_if_media_can_not_be_taken_back_out(
+    app, anki_connect, add_audio
+):
+    add_audio(CardMedia(b"audio", ".mp3"))
+    anki_connect.errors["notes.create"] = RpcError(-32603, "internalError", "Oops.")
+    anki_connect.errors["media.delete"] = RpcError(1012, "ioError", "Locked.")
+
+    report = _load(app)
+
+    assert "Oops." in report.errors[0].detail
+
+
+def test_media_over_the_size_limit_fails_before_anything_is_sent_for_the_card(
+    app, anki_connect, add_audio
+):
+    add_audio(CardMedia(b"small", ".mp3"), CardMedia(bytes(13_000_000), ".wav"))
+
+    report = _load(app)
+
+    assert report.failed == 1
+    assert "too large" in report.errors[0].detail
+    assert {method for method, _ in anki_connect.calls} == {
+        "collection.get",
+        "noteTypes.get",
+        "decks.create",
+    }
+
+
+def test_media_just_under_the_size_limit_is_stored(app, anki, add_audio):
+    add_audio(CardMedia(bytes(12_500_000), ".wav"))
+
+    assert _load(app).added == 1
 
 
 def test_session_is_not_supported(app):
