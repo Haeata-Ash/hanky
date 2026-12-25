@@ -34,9 +34,9 @@ def generate_neural_speech(
 hanky = HankyPipeline("lang-vocab")
 
 
-# define our own excel card loader using the pandas library
-def excel_loader(f_obj: IO):
-    """Load cards fields and values from an excel file.
+# define our own excel card extractor using the pandas library
+def excel_extractor(f_obj: IO):
+    """Extract card fields and values from an excel file.
 
     Args:
         f_obj: file object to read from
@@ -48,8 +48,8 @@ def excel_loader(f_obj: IO):
         yield row.to_dict()
 
 
-# register the loader against ".xlsx" extension
-hanky.register_loader(".xlsx", excel_loader, is_text=False)
+# register the extractor against ".xlsx" extension
+hanky.register_extractor(".xlsx", excel_extractor, is_text=False)
 
 
 # 1. Register the 'lang_model' function as a card processor on the pipeline

@@ -59,7 +59,7 @@ class LoadReport:
     def with_source(self, source: str) -> "LoadReport":
         """Return a copy with ``source`` stamped onto any records missing one.
 
-        Lets a file based loader attribute in-memory records to the file they
+        Lets a file based import attribute in-memory records to the file they
         came from without the lower level import_from_source needing to know paths.
         """
         return LoadReport(

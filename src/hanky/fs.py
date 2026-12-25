@@ -6,21 +6,21 @@ from typing import Callable, IO, Any, Dict, Iterator, Mapping
 import psutil
 
 
-Loader = Callable[[IO[Any]], Iterator[dict]]
+Extractor = Callable[[IO[Any]], Iterator[dict]]
 
 
 @dataclass
-class LoaderSpec:
-    """How to register a default loader: the loader plus the open() options
+class ExtractorSpec:
+    """How to register a default extractor: the extractor plus the open() options
     that format needs."""
 
-    loader: Loader
+    extractor: Extractor
     is_text: bool = True
     fopen_kwargs: Dict[str, Any] = field(default_factory=dict)
 
 
-def json_loader(f: IO[Any]) -> Iterator[dict]:
-    """Load cards from a JSON file.
+def json_extractor(f: IO[Any]) -> Iterator[dict]:
+    """Extract cards from a JSON file.
 
     Accepts either a single object (one card) or a list of objects (many
     cards). Any other top-level shape is an error.
@@ -37,16 +37,16 @@ def json_loader(f: IO[Any]) -> Iterator[dict]:
         )
 
 
-def make_file_loader(
-    loader: Loader, is_text: bool = True, **fopen_kwargs
+def make_file_extractor(
+    extractor: Extractor, is_text: bool = True, **fopen_kwargs
 ) -> Callable[[str], Iterator[dict]]:
-    """Wrap a loader so it opens a file path and yields card data.
+    """Wrap an extractor so it opens a file path and yields card data.
 
     The returned generator opens the file (in text or binary mode) and runs it
-    through ``loader``.
+    through ``extractor``.
 
     Args:
-        loader: the callable which takes an open file object and yields
+        extractor: the callable which takes an open file object and yields
             dictionaries of card data
         is_text: whether the file should be opened as text (rather than binary)
         fopen_kwargs: any other keyword args to pass to the open() call
@@ -55,11 +55,11 @@ def make_file_loader(
         A generator function taking a file path and yielding card data.
     """
 
-    def loader_wrapper(fpath: str) -> Iterator[dict]:
+    def extractor_wrapper(fpath: str) -> Iterator[dict]:
         with open(fpath, "r" if is_text else "rb", **fopen_kwargs) as f:
-            yield from loader(f)
+            yield from extractor(f)
 
-    return loader_wrapper
+    return extractor_wrapper
 
 
 def has_handle(fpath: str) -> bool:
@@ -98,7 +98,7 @@ def has_handle(fpath: str) -> bool:
 
 # csv must be opened with newline="" so the csv module can handle quoted
 # fields that contain embedded newlines (see the csv module docs).
-DEFAULT_LOADERS: Dict[str, LoaderSpec] = {
-    ".json": LoaderSpec(json_loader),
-    ".csv": LoaderSpec(csv.DictReader, fopen_kwargs={"newline": ""}),
+DEFAULT_EXTRACTORS: Dict[str, ExtractorSpec] = {
+    ".json": ExtractorSpec(json_extractor),
+    ".csv": ExtractorSpec(csv.DictReader, fopen_kwargs={"newline": ""}),
 }

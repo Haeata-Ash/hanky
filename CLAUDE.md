@@ -20,7 +20,7 @@ CI runs all of these, with tests on Python 3.11 to 3.13. Versions come from git 
 
 `HankyPipeline` (`src/hanky/hanky.py`) owns the flow. `import_from_dir` calls `import_from_file`, which calls `import_from_source`, where the per-card loop lives:
 
-loader yields dicts → each `CardProcessor` in registration order → `prepare_card` → `commit_card_with_media` → `LoadReport`
+extractor yields dicts → each `CardProcessor` in registration order → `prepare_card` → `commit_card_with_media` → `LoadReport`
 
 Constraints that span files:
 

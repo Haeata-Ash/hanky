@@ -25,7 +25,7 @@ Checkout the [computer vision pipeline demo](https://github.com/Haeata-Ash/hanky
   - [The processor contract](#the-processor-contract)
   - [Pipelines with multiple processors](#pipelines-with-multiple-processors)
   - [Attaching media](#attaching-media)
-- [Custom file loaders](#custom-file-loaders)
+- [Custom extractors](#custom-extractors)
 - [Loading from non-file sources](#loading-from-non-file-sources)
 - [Examples](#examples)
 - [CLI Reference](#cli-reference)
@@ -257,22 +257,26 @@ return card, [audio]
 
 Supported media is currently only audio: `.mp3`, `.oga`, `.opus`, `.wav`, `.weba`, `.aac`. 
 
-## Custom file loaders
+## Custom extractors
 
-To load formats beyond CSV/JSON, register a loader against a file extension. A
-loader takes an open file object and yields one `dict` per card.
+To load formats beyond CSV/JSON, register an **extractor** against a file extension. An
+extractor takes an open file object and yields one `dict` per card.
 
 ```python
 import pandas
 
-def excel_loader(f_obj):
+def excel_extractor(f_obj):
     df = pandas.read_excel(f_obj)
     for _, row in df.iterrows():
         yield row.to_dict()
 
 # is_text=False because .xlsx must be opened in binary mode
-hanky.register_loader(".xlsx", excel_loader, is_text=False)
+hanky.register_extractor(".xlsx", excel_extractor, is_text=False)
 ```
+
+> Extractors used to be called loaders. `register_loader`, `get_loader` and
+> `loaders` still work but are deprecated, and will be removed in 1.0. Use
+> `register_extractor`, `get_extractor` and `extractors` instead.
 
 ## Loading from non-file sources
 
@@ -325,7 +329,7 @@ from simplest to most involved. Each demo lives in its own folder with a
 - [`demo_define.py`](https://github.com/Haeata-Ash/hanky/blob/main/demo/define/demo_define.py): A single processor that fills the
   back of each card with a dictionary definition of the word on its front,
   looked up offline via WordNet (NLTK).
-- [`demo_audio.py`](https://github.com/Haeata-Ash/hanky/blob/main/demo/audio/demo_audio.py): Registers a custom `.xlsx` loader and uses AWS
+- [`demo_audio.py`](https://github.com/Haeata-Ash/hanky/blob/main/demo/audio/demo_audio.py): Registers a custom `.xlsx` extractor and uses AWS
   Polly to attach text-to-speech audio, choosing the language from a CLI
   argument (`--args lang=french`).
 - [`demo_scrape.py`](https://github.com/Haeata-Ash/hanky/blob/main/demo/scrape/demo_scrape.py): A two-stage English→French pipeline
