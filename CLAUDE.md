@@ -1,3 +1,42 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Hanky is a library and CLI that reads flash cards from files, runs them through user-defined **card processors**, and adds them to an Anki collection. Users mostly write a script that builds a `HankyPipeline`, registers processors and calls `.run()`; see `README.md` for the public contract and `demo/` for full examples.
+
+## Commands
+
+```sh
+uv sync  # install, incl. dev group
+uv run pytest  # all tests
+uv run pytest tests/test_load.py::test_import_from_source_stamps_the_model_onto_a_processor_error  # one test
+uv run ruff format . && uv run ruff check .  # format, lint
+uv run mypy src/hanky  # type check
+```
+
+CI runs all of these, with tests on Python 3.11 to 3.13. Versions come from git tags (hatch-vcs); pushing a version tag publishes to PyPI.
+
+## Architecture
+
+`HankyPipeline` (`src/hanky/hanky.py`) owns the flow. `import_from_dir` calls `import_from_file`, which calls `import_from_source`, where the per-card loop lives:
+
+loader yields dicts → each `CardProcessor` in registration order → `prepare_card` → `commit_card_with_media` → `LoadReport`
+
+Constraints that span files:
+
+- **Validate before writing.** `prepare_card` settles everything that could reject a card (missing deck or fields, duplicates) without touching the collection. Only then does `commit_card_with_media` write media and the note, trashing media it introduced if the add fails. Keep new rejection checks in the prepare step.
+- **Collection access goes through `session()`.** Sessions nest, and only the outermost closes the collection. Opening refuses if another process has the database open, to avoid corrupting it.
+- **A bad card doesn't stop the load.** Per-card exceptions become `failed` records in the report unless `fail_fast` is set.
+- **Processor arguments come from the function signature.** Parameters after the card are filled from `--args key=value`, always as strings; those without defaults are required.
+- **Hanky never creates note types.** The model must already exist in Anki; decks are created on demand.
+- **`dry_run` skips the prepare step too**, so it doesn't detect duplicates or missing fields.
+
+Expected, user-facing errors subclass `HankyError` and are exported from `hanky/__init__.py`.
+
+## Tests
+
+The autouse `app` fixture in `tests/conftest.py` provides a pipeline on a real, temporary Anki collection that is already open, and redirects the default config and backup paths away from the user's own.
+
 ## Agent skills
 
 ### Issue tracker
