@@ -31,6 +31,7 @@ hanky = "hanky.__main__:main"
 [project.urls]
 Homepage = "https://github.com/Haeata-Ash/hanky"
 Issues = "https://github.com/Haeata-Ash/hanky/issues"
+Changelog = "https://github.com/Haeata-Ash/hanky/blob/main/CHANGELOG.md"
 
 # Development dependencies, managed by uv (PEP 735 dependency groups).
 # Installed by default with `uv sync`.
