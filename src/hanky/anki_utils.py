@@ -1,12 +1,13 @@
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, List, Optional, Sequence
+from typing import Any, List, Sequence
 from anki.collection import Collection
 from anki.decks import DeckId
 from anki.notes import Note, NoteFieldsCheckResult
 
 from hanky.errors import InvalidCardError
 from hanky.media import CardMedia
+from hanky.card_fields import Mistake, check_field_names, describe_mistake, field_text
 
 
 def add_media(
@@ -70,38 +71,17 @@ class PreparedCard:
 
 
 def _write_fields(note: Note, fields: dict) -> None:
-    """Write card values onto a note, as the strings anki stores.
-
-    None means there is no value, such as a column missing from a short csv
-    row, so it is written as an empty field.
-    """
+    """Write card values onto a note, as the strings anki stores."""
     for k, v in fields.items():
-        note[k] = "" if v is None else str(v).strip()
+        note[k] = field_text(v)
 
 
-def _describe_mistake(
-    state: "NoteFieldsCheckResult.V", model_name: str, first_field: str
-) -> Optional[str]:
-    """Say what is wrong with a card, given the result of anki's check on its
-    fields. None if nothing is, which includes the card being a duplicate."""
-    if state == NoteFieldsCheckResult.EMPTY:
-        return f"The first field '{first_field}' is blank."
-    if state == NoteFieldsCheckResult.MISSING_CLOZE:
-        return (
-            f"'{model_name}' is a cloze note type, but the card has no cloze "
-            f"deletion such as '{{{{c1::answer}}}}'."
-        )
-    if state == NoteFieldsCheckResult.NOTETYPE_NOT_CLOZE:
-        return (
-            f"The card has a cloze deletion, but the note type '{model_name}' "
-            f"doesn't support them."
-        )
-    if state == NoteFieldsCheckResult.FIELD_NOT_CLOZE:
-        return (
-            f"The card has a cloze deletion in a field of '{model_name}' that "
-            f"doesn't support them."
-        )
-    return None
+_MISTAKES = {
+    NoteFieldsCheckResult.EMPTY: Mistake.BLANK_FIRST_FIELD,
+    NoteFieldsCheckResult.MISSING_CLOZE: Mistake.MISSING_CLOZE,
+    NoteFieldsCheckResult.NOTETYPE_NOT_CLOZE: Mistake.CLOZE_IN_OTHER_NOTE_TYPE,
+    NoteFieldsCheckResult.FIELD_NOT_CLOZE: Mistake.CLOZE_IN_OTHER_FIELD,
+}
 
 
 def prepare_card(
@@ -127,7 +107,7 @@ def prepare_card(
 
     Raises:
         ValueError: The deck or model don't exist
-        KeyError: The card does not have the required fields for the model
+        KeyError: The card is missing a field, or has one the model does not
         InvalidCardError: The first field is blank, or cloze deletions are
             missing or used where they aren't supported
     """
@@ -143,9 +123,7 @@ def prepare_card(
         )
 
     expected_fields = col.models.field_names(model)
-    for k in expected_fields:
-        if k not in fields:
-            raise KeyError(f"Expected field '{k}' is missing.")
+    check_field_names(fields, expected_fields)
 
     new_card = col.new_note(model)
     _write_fields(new_card, fields)
@@ -153,9 +131,10 @@ def prepare_card(
     # anki's check gives a single result, and only says a card is a duplicate
     # if there is nothing else wrong with it
     state = new_card.fields_check()
-    mistake = _describe_mistake(state, model_name, expected_fields[0])
-    if mistake:
-        raise InvalidCardError(mistake)
+    if state in _MISTAKES:
+        raise InvalidCardError(
+            describe_mistake(_MISTAKES[state], model_name, expected_fields[0])
+        )
     is_duplicate = not allow_duplicates and state == NoteFieldsCheckResult.DUPLICATE
 
     return PreparedCard(note=new_card, deck_id=deck_id, is_duplicate=is_duplicate)
@@ -236,7 +215,7 @@ def add_card(
 
     Raises:
         ValueError: The deck or model don't exist
-        KeyError: The card does not have the required fields for the model
+        KeyError: The card is missing a field, or has one the model does not
         InvalidCardError: see :func:`prepare_card`
     """
     prepared = prepare_card(

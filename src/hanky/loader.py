@@ -4,10 +4,33 @@ Internal: the loaders themselves are public, but this interface may change.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, ContextManager, Generic, Protocol, Sequence, TypeVar
+from typing import (
+    Any,
+    ContextManager,
+    Generic,
+    Optional,
+    Protocol,
+    Sequence,
+    TypeVar,
+)
 
 from hanky.config import Config
 from hanky.media import CardMedia
+
+
+class ConnectionLostError(Exception):
+    """Raised by a loader when it can no longer reach the collection it opened,
+    so there is no point trying any more cards.
+
+    Chained from the error which describes what happened.
+
+    Attributes:
+        card_detail: what to report about the card being loaded, if any
+    """
+
+    def __init__(self, reason: str, card_detail: Optional[str] = None) -> None:
+        super().__init__(reason)
+        self.card_detail = card_detail or f"The card was not added. {reason}"
 
 
 class Prepared(Protocol):
@@ -28,7 +51,8 @@ class Loader(ABC, Generic[PreparedT]):
     """Puts finished cards, and their media and decks, into Anki.
 
     Other than :meth:`open` and :meth:`before_run`, methods may only be called
-    while the loader is open.
+    while the loader is open. Those methods raise :class:`ConnectionLostError`
+    if the load can't continue. Any other error is about the one card.
     """
 
     @abstractmethod
@@ -56,7 +80,13 @@ class Loader(ABC, Generic[PreparedT]):
         """Create a deck, unless it already exists."""
 
     @abstractmethod
-    def prepare_card(self, deck_name: str, model_name: str, card: dict) -> PreparedT:
+    def prepare_card(
+        self,
+        deck_name: str,
+        model_name: str,
+        card: dict,
+        media: Sequence[CardMedia],
+    ) -> PreparedT:
         """Settle everything that could reject a card, without changing
         anything in Anki. Raises if the card can't be added."""
 
@@ -64,7 +94,8 @@ class Loader(ABC, Generic[PreparedT]):
     def commit_card(
         self, prepared: PreparedT, card: dict, media: Sequence[CardMedia]
     ) -> None:
-        """Add a prepared card and its media, or neither.
+        """Add a prepared card and its media, or neither. The exception is when
+        there is no telling whether the card was added: its media is then kept.
 
         Args:
             prepared: the card to add, from :meth:`prepare_card`

@@ -21,6 +21,7 @@ Checkout the [computer vision pipeline demo](https://github.com/Haeata-Ash/hanky
 - [Installation](#installation)
 - [Quickstart](#quickstart)
 - [Configuration](#configuration)
+- [Adding cards while Anki is open](#adding-cards-while-anki-is-open)
 - [Card Processors & Pipelines](#card-processors--pipelines)
   - [The processor contract](#the-processor-contract)
   - [Pipelines with multiple processors](#pipelines-with-multiple-processors)
@@ -103,12 +104,19 @@ This would leave us with a **english::vocab** deck containing the following card
 > you load into must already exist in your collection. Create them in Anki's UI
 > first. See [Adding a Note Type](https://docs.ankiweb.net/editing.html#adding-a-note-type).
 
+Cards that look like mistakes are reported as failed instead of being added: those with
+a blank first field, a missing or unknown field, no cloze deletion in a cloze note type,
+or a cloze deletion where it isn't supported.
+
 
 ## Configuration
 
 Configure Hanky via a configuration file or via a configuration object. 
 
-**You will only need configuration if you do not use the default Anki profile (`User 1`) or you are on windows**
+**You will only need configuration if:**
+
+- you use the default loader, and you do not use the default Anki profile (`User 1`) or you are on Windows
+- you use [`AnkiConnectLoader`](#adding-cards-while-anki-is-open), and you have changed the add-on's address or set an API key
 
 
 #### 1. Via TOML file at `~/.config/hanky/hanky.toml`:
@@ -132,6 +140,13 @@ ALLOW_DUPLICATES = false
 # Where hanky writes backups of the collection.
 # Default: ~/.local/share/hanky/backups
 BACKUP_FOLDER = "~/.local/share/hanky/backups"
+
+# Where the AnkiConnect add-on is listening. Only used by AnkiConnectLoader.
+# Default: http://127.0.0.1:8765
+ANKI_CONNECT_URL = "http://127.0.0.1:8765"
+
+# The apiKey in the add-on's settings, if you set one. Default: empty.
+ANKI_CONNECT_API_KEY = ""
 ```
 
 #### 2. A `Config` object passed to `HankyPipeline(...)`
@@ -143,6 +158,58 @@ from hanky import HankyPipeline, Config
 
 hanky = HankyPipeline("basic", config=Config(ALLOW_DUPLICATES=True))
 ```
+
+## Adding cards while Anki is open
+
+A pipeline puts cards into Anki with a **loader**. There are two:
+
+| | `DirectLoader` (default) | `AnkiConnectLoader` |
+| --- | --- | --- |
+| Anki must be | closed | open |
+| Adds cards to | the collection at `ANKI_DB_PATH` | whichever profile is open |
+| Backup before a command line run | yes | **no** |
+| Needs | nothing else | the [AnkiConnect](https://github.com/FooSoft/anki-connect) add-on |
+
+Other than the limit on media size below, the same card gets the same result with either
+one. To use AnkiConnect:
+
+1. In Anki, choose Tools → Add-ons → Get Add-ons, enter the code from
+   [AnkiConnect's page](https://ankiweb.net/shared/info/2055492159), then restart
+   Anki. If you already have it, update it: hanky needs a release with version 1 of
+   its API.
+2. Give your pipeline the loader:
+
+```python
+from hanky import AnkiConnectLoader, HankyPipeline
+
+hanky = HankyPipeline("basic", loader=AnkiConnectLoader())
+```
+
+The loader uses `ANKI_CONNECT_URL` and `ANKI_CONNECT_API_KEY` from your
+[configuration](#configuration), unless you pass it a `url` or `api_key`:
+
+```python
+AnkiConnectLoader(url="http://192.168.1.20:8765", api_key="...")
+```
+
+`ANKI_DB_PATH`, `DO_SAFETY_CHECK` and `BACKUP_FOLDER` don't apply to it.
+
+Things to know before you use it:
+
+- **No backup is made.** You can make one in Anki with File → Create Backup.
+- **Cards go to the profile that is open.** A command line run prints its name first.
+- **Media can be up to about 12 MB per file.** A card with a larger file fails.
+- **A load stops if hanky loses Anki partway**, for example because you closed Anki or
+  switched profile. `LoadInterruptedError` is raised, with the results so far in its
+  `report`. If a card was being added at that moment it is reported as one that *may
+  have been added*, so check for it in Anki. Running the same file again is safe,
+  since cards that were added are skipped as duplicates, unless you have set
+  `ALLOW_DUPLICATES`. Media may be left behind without a card: Tools → Check Media
+  finds it.
+- **`session()` isn't available**, as there is no collection for hanky to open.
+
+The plain `hanky` command has no script to choose a loader in, so it always uses
+`DirectLoader`.
 
 ## Card Processors & Pipelines
 

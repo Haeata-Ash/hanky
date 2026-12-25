@@ -11,7 +11,7 @@ from hanky.anki_utils import (
     commit_card_with_media,
     prepare_card,
 )
-from hanky.config import Config
+from hanky.config import Config, require_anki_db_path
 from hanky.errors import (
     CollectionInUseError,
     CollectionNotFoundError,
@@ -45,7 +45,7 @@ class DirectLoader(Loader[PreparedCard]):
         it refuses to open the collection rather than assume it's safe to do
         so).
         """
-        db_path = Path(config.ANKI_DB_PATH).expanduser().absolute()
+        db_path = Path(require_anki_db_path(config)).expanduser().absolute()
 
         if not db_path.exists() or not db_path.is_file():
             raise CollectionNotFoundError(
@@ -69,7 +69,8 @@ class DirectLoader(Loader[PreparedCard]):
                 raise CollectionInUseError(
                     "At least one other process is using the anki database. "
                     "Ensure the Anki application is closed before using Hanky "
-                    "to avoid possible database corruption."
+                    "to avoid possible database corruption. To add cards while "
+                    "Anki is open, use AnkiConnectLoader in your script."
                 )
 
         self._col = Collection(str(db_path))
@@ -125,7 +126,13 @@ class DirectLoader(Loader[PreparedCard]):
         col, _ = self._opened()
         add_deck(col, deck_name)
 
-    def prepare_card(self, deck_name: str, model_name: str, card: dict) -> PreparedCard:
+    def prepare_card(
+        self,
+        deck_name: str,
+        model_name: str,
+        card: dict,
+        media: Sequence[CardMedia],
+    ) -> PreparedCard:
         col, config = self._opened()
         return prepare_card(
             col,
