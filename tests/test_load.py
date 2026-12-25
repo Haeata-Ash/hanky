@@ -338,3 +338,9 @@ def test_a_card_with_a_field_the_note_type_does_not_have_fails(app, anki):
     assert (report.added, report.failed) == (1, 1)
     assert "'Bogus'" in report.errors[0].detail
     assert len(anki.notes()) == 1
+
+
+def test_whitespace_around_a_value_is_stripped(app, anki):
+    app.import_from_source([{"Front": "  chien ", "Back": "\tdog\n"}], "French")
+
+    assert anki.notes() == [{"Front": "chien", "Back": "dog"}]
