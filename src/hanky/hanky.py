@@ -18,9 +18,13 @@ from hanky.processors import CardProcessingException, CardProcessor
 from hanky.cli import make_parser
 from hanky.config import Config
 from hanky.direct_loader import DirectLoader
-from hanky.errors import SessionNotSupportedError, UnsupportedFileTypeError
+from hanky.errors import (
+    LoadInterruptedError,
+    SessionNotSupportedError,
+    UnsupportedFileTypeError,
+)
 from hanky.fs import DEFAULT_EXTRACTORS, Extractor, make_file_extractor
-from hanky.loader import Loader
+from hanky.loader import ConnectionLostError, Loader
 from hanky.media import CardMedia
 from hanky.report import CardRecord, CardStatus, LoadReport, print_report
 
@@ -300,63 +304,76 @@ class HankyPipeline:
 
         Raises:
             ModelNotFoundError: the pipeline's model does not exist in the collection
+            LoadInterruptedError: the connection to anki was lost partway through.
+                Its report covers the cards up to then.
             Exception: if ``fail_fast`` is set, whatever a bad card raised
         """
 
         with self.loader.open(self.config):
-            self.loader.check_model(self._model)
-
-            if not dry_run:
-                self.loader.ensure_deck(deck_name)
-
             added = 0
             skipped = 0
             records: List[CardRecord] = []
-            for item in source:
-                try:
-                    if not isinstance(item, Mapping):
-                        raise ValueError(
-                            f"Card source for model '{self._model}' yielded a "
-                            f"{type(item).__name__}, expected a dictionary (mapping)."
-                        )
-                    card_status: CardStatus = "added"
-                    card = dict(item)
-                    media: List[CardMedia] = []
-                    for t in self.processors:
-                        card, new_media = t(card, **model_args)
-                        media += new_media
+            try:
+                self.loader.check_model(self._model)
 
-                    if dry_run:
-                        added += 1
-                        card_status = "added"
-                    else:
-                        # settle everything that could reject this card before
-                        # writing any of its media
-                        prepared = self.loader.prepare_card(
-                            deck_name, self._model, card, media
-                        )
+                if not dry_run:
+                    self.loader.ensure_deck(deck_name)
 
-                        if prepared.is_duplicate:
-                            skipped += 1
-                            card_status = "skipped"
-                        else:
-                            self.loader.commit_card(prepared, card, media)
+                for item in source:
+                    try:
+                        if not isinstance(item, Mapping):
+                            raise ValueError(
+                                f"Card source for model '{self._model}' yielded a "
+                                f"{type(item).__name__}, expected a dictionary (mapping)."
+                            )
+                        card_status: CardStatus = "added"
+                        card = dict(item)
+                        media: List[CardMedia] = []
+                        for t in self.processors:
+                            card, new_media = t(card, **model_args)
+                            media += new_media
+
+                        if dry_run:
                             added += 1
                             card_status = "added"
+                        else:
+                            # settle everything that could reject this card before
+                            # writing any of its media
+                            prepared = self.loader.prepare_card(
+                                deck_name, self._model, card, media
+                            )
 
-                    # we only put added/skipped card content in report
-                    # with verbose
-                    if verbose:
-                        records.append(CardRecord(card, card_status))
-                except Exception as e:
-                    # inject model info into exception which processor doesn't know
-                    if isinstance(e, CardProcessingException):
-                        e.model = self._model
-                    if fail_fast:
+                            if prepared.is_duplicate:
+                                skipped += 1
+                                card_status = "skipped"
+                            else:
+                                self.loader.commit_card(prepared, card, media)
+                                added += 1
+                                card_status = "added"
+
+                        # we only put added/skipped card content in report
+                        # with verbose
+                        if verbose:
+                            records.append(CardRecord(card, card_status))
+                    except ConnectionLostError as e:
+                        records.append(
+                            CardRecord(card=item, status="failed", detail=e.card_detail)
+                        )
                         raise
-                    records.append(
-                        CardRecord(card=item, status="failed", detail=str(e))
-                    )
+                    except Exception as e:
+                        # inject model info into exception which processor doesn't know
+                        if isinstance(e, CardProcessingException):
+                            e.model = self._model
+                        if fail_fast:
+                            raise
+                        records.append(
+                            CardRecord(card=item, status="failed", detail=str(e))
+                        )
+            except ConnectionLostError as e:
+                raise LoadInterruptedError(
+                    f"The load was stopped before it finished. {e}",
+                    LoadReport(added=added, skipped=skipped, records=records),
+                ) from e.__cause__
 
             return LoadReport(added=added, skipped=skipped, records=records)
 
@@ -393,14 +410,18 @@ class HankyPipeline:
         deck_name = deck_name if deck_name else path.stem
 
         source = self.get_extractor(path.suffix)(str(path))
-        report = self.import_from_source(
-            source,
-            deck_name,
-            fail_fast=fail_fast,
-            dry_run=dry_run,
-            verbose=verbose,
-            **model_args,
-        )
+        try:
+            report = self.import_from_source(
+                source,
+                deck_name,
+                fail_fast=fail_fast,
+                dry_run=dry_run,
+                verbose=verbose,
+                **model_args,
+            )
+        except LoadInterruptedError as e:
+            e.report = e.report.with_source(str(path))
+            raise
         return report.with_source(str(path))
 
     def import_from_dir(
@@ -478,14 +499,18 @@ class HankyPipeline:
                     deck_list.append(path.stem)
                     full_deck = "::".join(deck_list)
 
-                    report += self.import_from_file(
-                        str(abs_path),
-                        deck_name=full_deck,
-                        fail_fast=fail_fast,
-                        dry_run=dry_run,
-                        verbose=verbose,
-                        **model_args,
-                    )
+                    try:
+                        report += self.import_from_file(
+                            str(abs_path),
+                            deck_name=full_deck,
+                            fail_fast=fail_fast,
+                            dry_run=dry_run,
+                            verbose=verbose,
+                            **model_args,
+                        )
+                    except LoadInterruptedError as e:
+                        e.report = report + e.report
+                        raise
 
         return report
 
@@ -531,27 +556,31 @@ def _run_app(app: HankyPipeline, args: Optional[Sequence[str]] = None):
     verbose = parsed_args.verbose
 
     report = LoadReport()
-    if parsed_args.operation == "pipe":
-        print(f"Loading into deck {parsed_args.deck} from file {parsed_args.file}")
-        report = app.import_from_file(
-            parsed_args.file,
-            deck_name=parsed_args.deck,
-            fail_fast=parsed_args.fail_fast,
-            dry_run=dry_run,
-            verbose=verbose,
-            **model_args,
-        )
+    try:
+        if parsed_args.operation == "pipe":
+            print(f"Loading into deck {parsed_args.deck} from file {parsed_args.file}")
+            report = app.import_from_file(
+                parsed_args.file,
+                deck_name=parsed_args.deck,
+                fail_fast=parsed_args.fail_fast,
+                dry_run=dry_run,
+                verbose=verbose,
+                **model_args,
+            )
 
-    elif parsed_args.operation == "pipe-dir":
-        print(f"Loading from dirrectory {parsed_args.dir}")
-        report = app.import_from_dir(
-            parsed_args.dir,
-            parsed_args.pattern,
-            parsed_args.is_rec,
-            fail_fast=parsed_args.fail_fast,
-            dry_run=dry_run,
-            verbose=verbose,
-            **model_args,
-        )
+        elif parsed_args.operation == "pipe-dir":
+            print(f"Loading from dirrectory {parsed_args.dir}")
+            report = app.import_from_dir(
+                parsed_args.dir,
+                parsed_args.pattern,
+                parsed_args.is_rec,
+                fail_fast=parsed_args.fail_fast,
+                dry_run=dry_run,
+                verbose=verbose,
+                **model_args,
+            )
+    except LoadInterruptedError as e:
+        print_report(e.report, verbose=verbose)
+        raise
 
     print_report(report, verbose=verbose)

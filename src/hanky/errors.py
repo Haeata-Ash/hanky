@@ -1,5 +1,7 @@
 from typing import Optional
 
+from hanky.report import LoadReport
+
 
 class HankyError(Exception):
     """Base class for errors Hanky raises for expected, user-facing conditions."""
@@ -29,6 +31,19 @@ class ModelNotFoundError(HankyError):
 class InvalidCardError(HankyError):
     """Raised when a card's content is almost certainly a mistake, such as a
     blank first field."""
+
+
+class LoadInterruptedError(HankyError):
+    """Raised when hanky loses its connection to Anki partway through a load,
+    so the rest of the cards were not tried.
+
+    Attributes:
+        report: what happened to the cards up to that point
+    """
+
+    def __init__(self, message: str, report: LoadReport):
+        super().__init__(message)
+        self.report = report
 
 
 class AnkiConnectError(HankyError):

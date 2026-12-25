@@ -16,6 +16,7 @@ from .errors import (
 from .errors import CollectionInUseError as CollectionInUseError
 from .errors import CollectionNotFoundError as CollectionNotFoundError
 from .errors import InvalidCardError as InvalidCardError
+from .errors import LoadInterruptedError as LoadInterruptedError
 from .errors import ModelNotFoundError as ModelNotFoundError
 from .errors import SessionNotSupportedError as SessionNotSupportedError
 from .errors import UnsupportedFileTypeError as UnsupportedFileTypeError

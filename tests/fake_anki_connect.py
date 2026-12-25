@@ -11,6 +11,7 @@ import html
 import json
 import re
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -48,6 +49,10 @@ class RpcError(Exception):
         }
 
 
+class DropConnection(Exception):
+    """Raise from a hook to close the connection without replying."""
+
+
 @dataclass
 class NoteType:
     id: str
@@ -80,6 +85,9 @@ class FakeAnkiConnect:
     # errors to give instead of doing what is asked, by method. For media.store
     # it is the operation which fails, after the request is accepted.
     errors: dict[str, RpcError] = field(default_factory=dict)
+    # called when a method is about to be, or has just been, carried out
+    before: dict[str, Callable[[], None]] = field(default_factory=dict)
+    after: dict[str, Callable[[], None]] = field(default_factory=dict)
     # how many times an operation is reported as running before it finishes
     polls_until_done: int = 1
     operations: dict[str, dict] = field(default_factory=dict)
@@ -92,9 +100,12 @@ class FakeAnkiConnect:
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
-                status, reply = fake.respond(
-                    self.path, self.headers.get("Authorization"), body
-                )
+                try:
+                    status, reply = fake.respond(
+                        self.path, self.headers.get("Authorization"), body
+                    )
+                except DropConnection:
+                    return
                 payload = b"" if reply is None else json.dumps(reply).encode()
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(payload)))
@@ -130,7 +141,10 @@ class FakeAnkiConnect:
         request = json.loads(body)
         reply = {"jsonrpc": "2.0", "id": request["id"]}
         try:
-            reply["result"] = self.call(request["method"], request.get("params", {}))
+            method = request["method"]
+            self.before.get(method, lambda: None)()
+            reply["result"] = self.call(method, request.get("params", {}))
+            self.after.get(method, lambda: None)()
         except RpcError as e:
             reply["error"] = e.reply
         return 200, reply
@@ -179,6 +193,8 @@ class FakeAnkiConnect:
         return {"operationId": id, "method": "media.store", "session": self.session}
 
     def poll(self, operationId):
+        if operationId not in self.operations:
+            raise RpcError(1001, "notFound", "Operation not found.")
         operation = self.operations[operationId]
         base = {"operationId": operationId, "method": "media.store"}
         if operation["polls"] > 0:

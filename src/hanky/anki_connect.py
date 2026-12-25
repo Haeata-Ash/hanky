@@ -92,7 +92,16 @@ class AnkiConnectClient:
         deadline = time.monotonic() + _OPERATION_TIMEOUT_SECONDS
         delay = 0.01
         while True:
-            status = self.call("operations.get", operationId=operation["operationId"])
+            try:
+                status = self.call(
+                    "operations.get", operationId=operation["operationId"]
+                )
+            except AnkiConnectError as e:
+                if e.error_type == "notFound":
+                    raise AnkiConnectUnreachableError(
+                        "Anki was restarted while AnkiConnect was working."
+                    ) from e
+                raise
             if status["state"] == "succeeded":
                 return status["result"]
             if status["state"] in ("failed", "cancelled"):

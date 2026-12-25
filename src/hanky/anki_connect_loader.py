@@ -1,12 +1,17 @@
 import base64
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 
 from hanky.anki_connect import MAX_REQUEST_BYTES, AnkiConnectClient
 from hanky.config import Config
-from hanky.errors import AnkiConnectError, InvalidCardError, ModelNotFoundError
-from hanky.loader import Loader
+from hanky.errors import (
+    AnkiConnectError,
+    AnkiConnectUnreachableError,
+    InvalidCardError,
+    ModelNotFoundError,
+)
+from hanky.loader import ConnectionLostError, Loader
 from hanky.media import CardMedia
 from hanky.validation import Mistake, check_field_names, describe_mistake, field_text
 
@@ -52,7 +57,27 @@ class _Connection:
     deck_ids: Dict[str, str]
 
     def call(self, method: str, **params: Any) -> Any:
-        return self.client.call(method, session=self.session, **params)
+        with _losing_connection():
+            return self.client.call(method, session=self.session, **params)
+
+    def wait_for(self, operation: dict) -> Any:
+        with _losing_connection():
+            return self.client.wait_for(operation)
+
+
+@contextmanager
+def _losing_connection() -> Iterator[None]:
+    """Tell errors which mean the load can't continue apart from the rest."""
+    try:
+        yield
+    except AnkiConnectUnreachableError as e:
+        raise ConnectionLostError(str(e)) from e
+    except AnkiConnectError as e:
+        if e.error_type in ("staleSession", "collectionUnavailable"):
+            raise ConnectionLostError(
+                "The profile Anki had open was closed or switched."
+            ) from e
+        raise
 
 
 class AnkiConnectLoader(Loader[_PreparedNote]):
@@ -196,7 +221,7 @@ class AnkiConnectLoader(Loader[_PreparedNote]):
                 # anki may add to the end of the name, so look for those too
                 stem = m.desired_name.rpartition(".")[0]
                 already_had = connection.call("media.list", pattern=f"{stem}*")
-                stored = connection.client.wait_for(
+                stored = connection.wait_for(
                     connection.call(
                         "media.store",
                         filename=m.desired_name,
@@ -209,15 +234,42 @@ class AnkiConnectLoader(Loader[_PreparedNote]):
                     introduced.append(stored["filename"])
                 m.replace_refs(stored["filename"], card)
 
-            connection.call(
-                "notes.create", **{**prepared.note, "fields": _fields(card)}
-            )
-        except Exception:
-            for filename in introduced:
-                # why the card failed matters more than failing to tidy up
-                with suppress(AnkiConnectError):
-                    connection.call("media.delete", filename=filename)
+            self._create_note({**prepared.note, "fields": _fields(card)})
+        except ConnectionLostError:
+            # nothing can be deleted without a connection. If the card may have
+            # been added, its media has to stay whether or not it could be
             raise
+        except Exception as e:
+            self._delete_media(introduced, card_error=e)
+            raise
+
+    def _create_note(self, note: Dict[str, Any]) -> None:
+        try:
+            self._connected().call("notes.create", **note)
+        except ConnectionLostError as e:
+            # AnkiConnect refuses to write to another collection, but if there
+            # was no reply there is no telling what it did
+            if isinstance(e.__cause__, AnkiConnectUnreachableError):
+                raise ConnectionLostError(
+                    str(e),
+                    card_detail=(
+                        f"The card may have been added, so check for it in Anki. {e}"
+                    ),
+                ) from e.__cause__
+            raise
+
+    def _delete_media(self, filenames: Sequence[str], card_error: Exception) -> None:
+        """Take back media introduced by a card which could not be added."""
+        for filename in filenames:
+            try:
+                self._connected().call("media.delete", filename=filename)
+            except AnkiConnectError:
+                # why the card failed matters more than failing to tidy up
+                pass
+            except ConnectionLostError as e:
+                raise ConnectionLostError(
+                    str(e), card_detail=str(card_error)
+                ) from e.__cause__
 
 
 def _check_size(media: CardMedia) -> None:
