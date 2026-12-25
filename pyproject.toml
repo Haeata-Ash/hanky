@@ -58,6 +58,8 @@ exclude = [
   "/.venv",
   "/.mypy_cache",
   "/demo",
+  "/CLAUDE.md",
+  "/GLOSSARY.md",
   "/.*"
 ]
 
