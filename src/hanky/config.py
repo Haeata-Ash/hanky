@@ -33,6 +33,15 @@ def _get_default_anki_db_path(system: str) -> str:
         )
 
 
+def require_anki_db_path(config: "Config") -> str:
+    """The configured collection path.
+
+    Raises:
+        ConfigError: there isn't one, and this OS has no default
+    """
+    return config.ANKI_DB_PATH or _get_default_anki_db_path(_get_system())
+
+
 def _get_default_backup_folder():
     return Path("~/.local/share/hanky/backups").expanduser().as_posix()
 
@@ -83,6 +92,11 @@ class Config:
 
     def __post_init__(self):
         if self.ANKI_DB_PATH == "":
-            self.ANKI_DB_PATH = _get_default_anki_db_path(_get_system())
+            try:
+                self.ANKI_DB_PATH = _get_default_anki_db_path(_get_system())
+            except ConfigError:
+                # only the direct loader needs a path, so it's left to that to
+                # complain
+                pass
         if self.BACKUP_FOLDER == "":
             self.BACKUP_FOLDER = _get_default_backup_folder()

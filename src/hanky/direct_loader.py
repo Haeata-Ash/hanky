@@ -11,7 +11,7 @@ from hanky.anki_utils import (
     commit_card_with_media,
     prepare_card,
 )
-from hanky.config import Config
+from hanky.config import Config, require_anki_db_path
 from hanky.errors import (
     CollectionInUseError,
     CollectionNotFoundError,
@@ -45,7 +45,7 @@ class DirectLoader(Loader[PreparedCard]):
         it refuses to open the collection rather than assume it's safe to do
         so).
         """
-        db_path = Path(config.ANKI_DB_PATH).expanduser().absolute()
+        db_path = Path(require_anki_db_path(config)).expanduser().absolute()
 
         if not db_path.exists() or not db_path.is_file():
             raise CollectionNotFoundError(

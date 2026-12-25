@@ -136,8 +136,10 @@ class AnkiConnectClient:
                 f"AnkiConnect rejected the request (HTTP {e.code} {e.reason})."
             ) from e
         except (OSError, http.client.HTTPException) as e:
+            # urllib wraps some errors in one which says less
+            reason = getattr(e, "reason", e)
             raise AnkiConnectUnreachableError(
-                f"Could not reach AnkiConnect at {self._url} ({e}). Check that Anki "
+                f"Could not reach AnkiConnect at {self._url} ({reason}). Check that Anki "
                 f"is running, and that the AnkiConnect add-on is installed and "
                 f"enabled."
             ) from e

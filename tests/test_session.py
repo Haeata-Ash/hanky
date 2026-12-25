@@ -6,6 +6,7 @@ from hanky.config import Config
 from hanky.errors import (
     CollectionInUseError,
     CollectionNotFoundError,
+    ConfigError,
     SessionNotSupportedError,
 )
 from hanky.hanky import HankyPipeline
@@ -19,6 +20,15 @@ def test_col_raises_when_db_path_missing(tmp_path):
     )
 
     with pytest.raises(CollectionNotFoundError):
+        with app.session():
+            pass
+
+
+def test_col_raises_when_there_is_no_default_db_path(monkeypatch):
+    monkeypatch.setattr("hanky.config._get_system", lambda: "Windows")
+    app = HankyPipeline("Basic", config=Config())
+
+    with pytest.raises(ConfigError, match="specify path"):
         with app.session():
             pass
 

@@ -112,8 +112,10 @@ def test_nothing_listening_is_an_unreachable_error():
         port = s.getsockname()[1]
     loader = AnkiConnectLoader(url=f"http://127.0.0.1:{port}")
 
-    with pytest.raises(AnkiConnectUnreachableError, match="Anki is running"):
+    with pytest.raises(AnkiConnectUnreachableError, match="Anki is running") as e:
         _load(_pipeline(loader))
+
+    assert "urlopen" not in str(e.value)
 
 
 def test_no_answer_in_time_is_an_unreachable_error(monkeypatch):
@@ -257,6 +259,17 @@ def test_media_just_under_the_size_limit_is_stored(app, anki, add_audio):
     add_audio(CardMedia(bytes(12_500_000), ".wav"))
 
     assert _load(app).added == 1
+
+
+def test_a_collection_path_is_not_needed_where_there_is_no_default(
+    anki_connect, monkeypatch
+):
+    monkeypatch.setattr("hanky.config._get_system", lambda: "Windows")
+    config = Config(ANKI_CONNECT_URL=anki_connect.url)
+
+    pipeline = HankyPipeline("Basic", config=config, loader=AnkiConnectLoader())
+
+    assert _load(pipeline).added == 1
 
 
 def test_session_is_not_supported(app):
