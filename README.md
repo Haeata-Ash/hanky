@@ -113,7 +113,10 @@ or a cloze deletion where it isn't supported.
 
 Configure Hanky via a configuration file or via a configuration object. 
 
-**You will only need configuration if you do not use the default Anki profile (`User 1`) or you are on windows**
+**You will only need configuration if:**
+
+- you use the default loader, and you do not use the default Anki profile (`User 1`) or you are on Windows
+- you use [`AnkiConnectLoader`](#adding-cards-while-anki-is-open), and you have changed the add-on's address or set an API key
 
 
 #### 1. Via TOML file at `~/.config/hanky/hanky.toml`:
