@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import dataclasses
 from pathlib import Path
 import platform
@@ -45,6 +45,9 @@ class Config:
     DO_SAFETY_CHECK: bool = True
     ALLOW_DUPLICATES: bool = False
     BACKUP_FOLDER: str = ""
+    ANKI_CONNECT_URL: str = "http://127.0.0.1:8765"
+    # a secret, so left out of the repr
+    ANKI_CONNECT_API_KEY: str = field(default="", repr=False)
 
     @classmethod
     def from_toml(

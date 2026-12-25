@@ -1,3 +1,6 @@
+from typing import Optional
+
+
 class HankyError(Exception):
     """Base class for errors Hanky raises for expected, user-facing conditions."""
 
@@ -26,6 +29,31 @@ class ModelNotFoundError(HankyError):
 class InvalidCardError(HankyError):
     """Raised when a card's content is almost certainly a mistake, such as a
     blank first field."""
+
+
+class AnkiConnectError(HankyError):
+    """Raised when AnkiConnect doesn't do what was asked of it.
+
+    Attributes:
+        error_type: the type AnkiConnect gave the error, if it gave one
+    """
+
+    def __init__(self, message: str, error_type: Optional[str] = None):
+        super().__init__(message)
+        self.error_type = error_type
+
+
+class AnkiConnectUnreachableError(AnkiConnectError):
+    """Raised when there is no reply from AnkiConnect, such as when Anki isn't
+    running or the add-on isn't installed."""
+
+
+class AnkiConnectOutdatedError(AnkiConnectError):
+    """Raised when the AnkiConnect add-on is too old for hanky to use."""
+
+
+class AnkiConnectAuthenticationError(AnkiConnectError):
+    """Raised when AnkiConnect rejects the API key, or needs one."""
 
 
 class UnsupportedFileTypeError(HankyError):

@@ -1,4 +1,5 @@
 from .hanky import HankyPipeline as HankyPipeline
+from .anki_connect_loader import AnkiConnectLoader as AnkiConnectLoader
 from .direct_loader import DirectLoader as DirectLoader
 from .media import CardMedia as CardMedia
 from .report import CardRecord as CardRecord
@@ -6,6 +7,12 @@ from .report import LoadReport as LoadReport
 from .config import Config as Config
 from .errors import HankyError as HankyError
 from .errors import ConfigError as ConfigError
+from .errors import AnkiConnectError as AnkiConnectError
+from .errors import AnkiConnectUnreachableError as AnkiConnectUnreachableError
+from .errors import AnkiConnectOutdatedError as AnkiConnectOutdatedError
+from .errors import (
+    AnkiConnectAuthenticationError as AnkiConnectAuthenticationError,
+)
 from .errors import CollectionInUseError as CollectionInUseError
 from .errors import CollectionNotFoundError as CollectionNotFoundError
 from .errors import InvalidCardError as InvalidCardError

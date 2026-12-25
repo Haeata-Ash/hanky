@@ -32,7 +32,7 @@ def test_col_raises_when_in_use_by_another_process(tmp_path, monkeypatch):
 
     monkeypatch.setattr("hanky.direct_loader.has_handle", lambda _: True)
 
-    with pytest.raises(CollectionInUseError):
+    with pytest.raises(CollectionInUseError, match="AnkiConnectLoader"):
         with app.session():
             pass
 

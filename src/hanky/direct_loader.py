@@ -69,7 +69,8 @@ class DirectLoader(Loader[PreparedCard]):
                 raise CollectionInUseError(
                     "At least one other process is using the anki database. "
                     "Ensure the Anki application is closed before using Hanky "
-                    "to avoid possible database corruption."
+                    "to avoid possible database corruption. To add cards while "
+                    "Anki is open, use AnkiConnectLoader in your script."
                 )
 
         self._col = Collection(str(db_path))
