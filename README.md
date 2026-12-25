@@ -167,7 +167,8 @@ A pipeline puts cards into Anki with a **loader**. There are two:
 | Backup before a command line run | yes | **no** |
 | Needs | nothing else | the [AnkiConnect](https://github.com/FooSoft/anki-connect) add-on |
 
-The same card gets the same result with either one. To use AnkiConnect:
+Other than the limit on media size below, the same card gets the same result with either
+one. To use AnkiConnect:
 
 1. In Anki, choose Tools → Add-ons → Get Add-ons, enter the code from
    [AnkiConnect's page](https://ankiweb.net/shared/info/2055492159), then restart

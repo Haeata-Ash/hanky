@@ -6,6 +6,7 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence
 from hanky.anki_connect import MAX_REQUEST_BYTES, AnkiConnectClient
 from hanky.config import Config
 from hanky.errors import (
+    AnkiConnectAuthenticationError,
     AnkiConnectError,
     AnkiConnectUnreachableError,
     InvalidCardError,
@@ -24,6 +25,22 @@ _MISTAKES = {
     "notClozeNoteType": Mistake.CLOZE_IN_OTHER_NOTE_TYPE,
     "notClozeField": Mistake.CLOZE_IN_OTHER_FIELD,
 }
+
+
+# errors AnkiConnect gives before it writes anything. After any other, such as
+# an internal error, there is no telling whether it did
+_REFUSALS = {
+    "busy",
+    "editorConflict",
+    "invalidParams",
+    "notFound",
+    "unsupportedCapability",
+    "validationFailed",
+}
+
+
+class _UnknownResultError(AnkiConnectError):
+    """Raised when a card may or may not have been added."""
 
 
 @dataclass
@@ -235,9 +252,9 @@ class AnkiConnectLoader(Loader[_PreparedNote]):
                 m.replace_refs(stored["filename"], card)
 
             self._create_note({**prepared.note, "fields": _fields(card)})
-        except ConnectionLostError:
-            # nothing can be deleted without a connection. If the card may have
-            # been added, its media has to stay whether or not it could be
+        except (ConnectionLostError, _UnknownResultError):
+            # nothing can be deleted without a connection, and if the card may
+            # have been added then it needs its media
             raise
         except Exception as e:
             self._delete_media(introduced, card_error=e)
@@ -247,16 +264,21 @@ class AnkiConnectLoader(Loader[_PreparedNote]):
         try:
             self._connected().call("notes.create", **note)
         except ConnectionLostError as e:
-            # AnkiConnect refuses to write to another collection, but if there
-            # was no reply there is no telling what it did
+            # if the collection has changed AnkiConnect refuses to write to it,
+            # but no reply at all says nothing
             if isinstance(e.__cause__, AnkiConnectUnreachableError):
                 raise ConnectionLostError(
-                    str(e),
-                    card_detail=(
-                        f"The card may have been added, so check for it in Anki. {e}"
-                    ),
+                    str(e), card_detail=_may_have_been_added(e)
                 ) from e.__cause__
             raise
+        except AnkiConnectAuthenticationError:
+            raise
+        except AnkiConnectError as e:
+            if e.error_type in _REFUSALS:
+                raise
+            raise _UnknownResultError(
+                _may_have_been_added(e), error_type=e.error_type
+            ) from e
 
     def _delete_media(self, filenames: Sequence[str], card_error: Exception) -> None:
         """Take back media introduced by a card which could not be added."""
@@ -270,6 +292,10 @@ class AnkiConnectLoader(Loader[_PreparedNote]):
                 raise ConnectionLostError(
                     str(e), card_detail=str(card_error)
                 ) from e.__cause__
+
+
+def _may_have_been_added(reason: Exception) -> str:
+    return f"The card may have been added, so check for it in Anki. {reason}"
 
 
 def _check_size(media: CardMedia) -> None:

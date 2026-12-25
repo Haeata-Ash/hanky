@@ -551,36 +551,40 @@ def _run_app(app: HankyPipeline, args: Optional[Sequence[str]] = None):
     dry_run = parsed_args.dry_run
     if dry_run:
         print("Dry run: no changes will be made to your anki collection.")
-    app.loader.before_run(app.config, dry_run)
-
     verbose = parsed_args.verbose
 
     report = LoadReport()
-    try:
-        if parsed_args.operation == "pipe":
-            print(f"Loading into deck {parsed_args.deck} from file {parsed_args.file}")
-            report = app.import_from_file(
-                parsed_args.file,
-                deck_name=parsed_args.deck,
-                fail_fast=parsed_args.fail_fast,
-                dry_run=dry_run,
-                verbose=verbose,
-                **model_args,
-            )
+    # opened once for the whole run, so that cards can only go to the collection
+    # which before_run backed up, or told the user about
+    with app.loader.open(app.config):
+        app.loader.before_run(app.config, dry_run)
+        try:
+            if parsed_args.operation == "pipe":
+                print(
+                    f"Loading into deck {parsed_args.deck} from file {parsed_args.file}"
+                )
+                report = app.import_from_file(
+                    parsed_args.file,
+                    deck_name=parsed_args.deck,
+                    fail_fast=parsed_args.fail_fast,
+                    dry_run=dry_run,
+                    verbose=verbose,
+                    **model_args,
+                )
 
-        elif parsed_args.operation == "pipe-dir":
-            print(f"Loading from dirrectory {parsed_args.dir}")
-            report = app.import_from_dir(
-                parsed_args.dir,
-                parsed_args.pattern,
-                parsed_args.is_rec,
-                fail_fast=parsed_args.fail_fast,
-                dry_run=dry_run,
-                verbose=verbose,
-                **model_args,
-            )
-    except LoadInterruptedError as e:
-        print_report(e.report, verbose=verbose)
-        raise
+            elif parsed_args.operation == "pipe-dir":
+                print(f"Loading from dirrectory {parsed_args.dir}")
+                report = app.import_from_dir(
+                    parsed_args.dir,
+                    parsed_args.pattern,
+                    parsed_args.is_rec,
+                    fail_fast=parsed_args.fail_fast,
+                    dry_run=dry_run,
+                    verbose=verbose,
+                    **model_args,
+                )
+        except LoadInterruptedError as e:
+            print_report(e.report, verbose=verbose)
+            raise
 
     print_report(report, verbose=verbose)

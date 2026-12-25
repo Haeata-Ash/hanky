@@ -28,9 +28,9 @@ Constraints that span files:
 
 - **Validate before writing.** `prepare_card` settles everything that could reject a card (missing deck or fields, blank first field, cloze mistakes, duplicates) without touching the collection. Only then does `commit_card` write media and the note, trashing media it introduced if the add fails. Keep new rejection checks in the prepare step.
 - **Anki access goes through `loader.open()`.** Opens nest, and only the outermost closes. `session()` gives scripts the collection itself, and only works with `DirectLoader`. `DirectLoader` refuses to open if another process has the database open, to avoid corrupting it.
-- **Both loaders give a card the same result.** What makes a card acceptable is in `src/hanky/validation.py`, which both use.
+- **Both loaders give a card the same result.** What makes a card acceptable is in `src/hanky/validation.py`, which both use. The exception is AnkiConnect's limit on the size of media.
 - **A bad card doesn't stop the load, but losing Anki does.** Per-card exceptions become `failed` records in the report unless `fail_fast` is set. A loader raises `ConnectionLostError` when no more cards can be added, which the pipeline turns into `LoadInterruptedError` with the report so far.
-- **AnkiConnect writes are never retried**, and its errors are matched on their type or code, never the message.
+- **AnkiConnect writes are never retried**, and its errors are matched on their type or code, never the message. If it isn't certain whether a card was added, the report says so and its media is kept.
 - **Processor arguments come from the function signature.** Parameters after the card are filled from `--args key=value`, always as strings; those without defaults are required.
 - **Hanky never creates note types.** The model must already exist in Anki; decks are created on demand.
 - **`dry_run` skips the prepare step too**, so it doesn't detect duplicates, missing fields, blank first fields or cloze mistakes.
@@ -39,7 +39,7 @@ Expected, user-facing errors subclass `HankyError` and are exported from `hanky/
 
 ## Tests
 
-The autouse `app` fixture in `tests/conftest.py` provides a pipeline on a real, temporary Anki collection that is already open, and redirects the default config and backup paths away from the user's own.
+The autouse `app` fixture in `tests/conftest.py` provides a pipeline on a real, temporary Anki collection that is already open (or on the fake AnkiConnect, if the test asks for that loader), and redirects the default config and backup paths away from the user's own.
 
 Mark tests of behaviour both loaders share with `ALL_LOADERS` from `conftest.py`, and check what ended up in Anki with the `anki` fixture. AnkiConnect is played by a fake HTTP server, `tests/fake_anki_connect.py`.
 

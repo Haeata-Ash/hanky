@@ -47,6 +47,13 @@ class AnkiConnectClient:
                 f"'{url}' is not a valid AnkiConnect URL. It should look like "
                 f"'http://127.0.0.1:8765'."
             )
+        api_key = api_key.strip()
+        if not (api_key.isascii() and api_key.isprintable()):
+            # says nothing about the key itself, as it is a secret
+            raise ConfigError(
+                "The AnkiConnect API key contains characters which can't be sent. "
+                "Use only unaccented letters, digits and punctuation."
+            )
         self._url = url
         self._endpoint = url.rstrip("/") + "/api/v1"
         self._headers = {"Content-Type": "application/json"}

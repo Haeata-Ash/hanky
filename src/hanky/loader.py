@@ -94,7 +94,8 @@ class Loader(ABC, Generic[PreparedT]):
     def commit_card(
         self, prepared: PreparedT, card: dict, media: Sequence[CardMedia]
     ) -> None:
-        """Add a prepared card and its media, or neither.
+        """Add a prepared card and its media, or neither. The exception is when
+        there is no telling whether the card was added: its media is then kept.
 
         Args:
             prepared: the card to add, from :meth:`prepare_card`

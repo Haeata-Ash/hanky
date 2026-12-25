@@ -118,7 +118,7 @@ class FakeAnki:
         self._fake.media[name] = data
 
     def fail_to_add_notes(self, monkeypatch):
-        self._fake.errors["notes.create"] = RpcError(-32603, "internalError", "Oops.")
+        self._fake.errors["notes.create"] = RpcError(1003, "editorConflict", "Open.")
 
     def notes(self) -> list[dict]:
         return [note["fields"] for note in self._fake.notes]

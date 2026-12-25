@@ -14,6 +14,7 @@ from hanky.errors import (
     AnkiConnectOutdatedError,
     AnkiConnectUnreachableError,
     ConfigError,
+    LoadInterruptedError,
     SessionNotSupportedError,
 )
 from hanky.hanky import _run_app
@@ -100,6 +101,27 @@ def test_a_missing_or_wrong_key_is_an_authentication_error(app, anki_connect, ke
 
     with pytest.raises(AnkiConnectAuthenticationError, match="API key"):
         _load(app)
+
+
+def test_whitespace_around_the_key_is_ignored(anki_connect):
+    """Such as the line ending of a file it was read from."""
+    anki_connect.api_key = "secret"
+    loader = AnkiConnectLoader(url=anki_connect.url, api_key=" secret\n")
+
+    assert _load(_pipeline(loader)).added == 1
+
+
+@pytest.mark.parametrize("key", ["sec\nret", "s\u00e9cret", "s\u2713cret"])
+def test_a_key_which_can_not_be_sent_is_an_error_that_does_not_show_it(
+    anki_connect, key
+):
+    loader = AnkiConnectLoader(url=anki_connect.url, api_key=key)
+
+    with pytest.raises(ConfigError) as exc_info:
+        _load(_pipeline(loader))
+
+    assert key not in str(exc_info.value)
+    assert "cret" not in str(exc_info.value)
 
 
 def test_the_key_is_not_shown_when_the_config_is_printed():
@@ -231,12 +253,33 @@ def test_the_original_error_is_reported_if_media_can_not_be_taken_back_out(
     app, anki_connect, add_audio
 ):
     add_audio(CardMedia(b"audio", ".mp3"))
-    anki_connect.errors["notes.create"] = RpcError(-32603, "internalError", "Oops.")
+    anki_connect.errors["notes.create"] = RpcError(1003, "editorConflict", "Oops.")
     anki_connect.errors["media.delete"] = RpcError(1012, "ioError", "Locked.")
 
     report = _load(app)
 
     assert "Oops." in report.errors[0].detail
+
+
+def test_a_card_added_despite_an_error_may_have_been_added_and_keeps_its_media(
+    app, anki_connect, add_audio
+):
+    """The add-on can fail after it has written the card, for example in another
+    add-on's hook."""
+    add_audio(CardMedia(b"audio", ".mp3"))
+
+    def fail():
+        raise RpcError(-32603, "internalError", "Oops.")
+
+    anki_connect.after["notes.create"] = fail
+
+    report = _load(app)
+
+    assert report.failed == 1
+    assert "may have been added" in report.errors[0].detail
+    assert "Oops." in report.errors[0].detail
+    assert len(anki_connect.notes) == 1
+    assert len(anki_connect.media) == 1
 
 
 def test_media_over_the_size_limit_fails_before_anything_is_sent_for_the_card(
@@ -292,6 +335,24 @@ def test_a_run_says_which_profile_is_used_and_that_there_is_no_backup(
     assert out.index("Test Profile") < out.index("Loading into deck")
     assert len(anki.notes()) == 1
     assert not Path(app.config.BACKUP_FOLDER).exists()
+
+
+def test_a_run_only_uses_the_profile_it_printed(app, anki_connect, tmp_path):
+    fpath = tmp_path / "French.csv"
+    fpath.write_text("Front,Back\nchien,dog\n")
+
+    def switch():
+        anki_connect.session = "session-2"
+
+    # the first request after connecting
+    anki_connect.before["noteTypes.get"] = switch
+
+    with pytest.raises(LoadInterruptedError):
+        _run_app(app, ["pipe", str(fpath)])
+
+    methods = [method for method, _ in anki_connect.calls]
+    assert methods.count("collection.get") == 1
+    assert anki_connect.notes == []
 
 
 def test_a_dry_run_changes_nothing_and_does_not_mention_backups(

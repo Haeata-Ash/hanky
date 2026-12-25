@@ -164,7 +164,7 @@ def test_anki_restarting_while_media_is_stored_stops_the_load(
 def test_losing_the_connection_while_tidying_up_stops_the_load(
     app, anki_connect, processed
 ):
-    anki_connect.errors["notes.create"] = RpcError(-32603, "internalError", "Oops.")
+    anki_connect.errors["notes.create"] = RpcError(1003, "editorConflict", "Oops.")
     anki_connect.before["media.delete"] = drop
 
     error = _interrupt(app)
