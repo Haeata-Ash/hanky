@@ -1,8 +1,15 @@
+from unittest.mock import Mock
+
 import pytest
 
 from hanky.config import Config
-from hanky.errors import CollectionInUseError, CollectionNotFoundError
+from hanky.errors import (
+    CollectionInUseError,
+    CollectionNotFoundError,
+    SessionNotSupportedError,
+)
 from hanky.hanky import HankyPipeline
+from hanky.loader import Loader
 
 
 def test_col_raises_when_db_path_missing(tmp_path):
@@ -77,3 +84,11 @@ def test_session_closes_the_collection_when_the_body_raises(app):
     assert app.loader._col is None
     with app.session() as col:
         assert col is not None
+
+
+def test_session_raises_when_the_loader_is_not_the_direct_loader():
+    app = HankyPipeline("Basic", loader=Mock(spec=Loader))
+
+    with pytest.raises(SessionNotSupportedError, match="DirectLoader"):
+        with app.session():
+            pass

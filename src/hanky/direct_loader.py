@@ -95,6 +95,11 @@ class DirectLoader(Loader[PreparedCard]):
 
     @contextmanager
     def session(self, config: Config) -> Iterator[Collection]:
+        """Open the anki collection for the duration of a ``with`` block.
+
+        Not part of the shared loader interface, since only this loader has a
+        collection to give out. See :meth:`hanky.HankyPipeline.session`.
+        """
         was_opened_here = self._col is None
         col = self._open_collection(config) if self._col is None else self._col
         try:

@@ -18,7 +18,7 @@ from hanky.processors import CardProcessingException, CardProcessor
 from hanky.cli import make_parser
 from hanky.config import Config
 from hanky.direct_loader import DirectLoader
-from hanky.errors import UnsupportedFileTypeError
+from hanky.errors import SessionNotSupportedError, UnsupportedFileTypeError
 from hanky.fs import DEFAULT_EXTRACTORS, Extractor, make_file_extractor
 from hanky.loader import Loader
 from hanky.media import CardMedia
@@ -124,7 +124,21 @@ class HankyPipeline:
 
         Yields:
             The open anki :class:`~anki.collection.Collection`.
+
+        Raises:
+            SessionNotSupportedError: the pipeline's loader is not a
+                :class:`~hanky.direct_loader.DirectLoader`
         """
+        # Checks for a specific loader because only the direct loader has an open
+        # collection to hand out. Putting session() on the Loader interface would
+        # make every other loader implement it just to refuse. It stays on the
+        # pipeline because existing scripts call it here.
+        if not isinstance(self.loader, DirectLoader):
+            raise SessionNotSupportedError(
+                f"session() gives direct access to the anki collection, which "
+                f"{type(self.loader).__name__} does not open. Use DirectLoader "
+                f"if your script needs it."
+            )
         with self.loader.session(self.config) as col:
             yield col
 

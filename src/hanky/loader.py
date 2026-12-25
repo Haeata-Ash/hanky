@@ -6,8 +6,6 @@ Internal: the loaders themselves are public, but this interface may change.
 from abc import ABC, abstractmethod
 from typing import Any, ContextManager, Generic, Protocol, Sequence, TypeVar
 
-from anki.collection import Collection
-
 from hanky.config import Config
 from hanky.media import CardMedia
 
@@ -29,8 +27,8 @@ PreparedT = TypeVar("PreparedT", bound=Prepared)
 class Loader(ABC, Generic[PreparedT]):
     """Puts finished cards, and their media and decks, into Anki.
 
-    Other than :meth:`open`, :meth:`session` and :meth:`before_run`, methods
-    may only be called while the loader is open.
+    Other than :meth:`open` and :meth:`before_run`, methods may only be called
+    while the loader is open.
     """
 
     @abstractmethod
@@ -40,10 +38,6 @@ class Loader(ABC, Generic[PreparedT]):
         May be nested: only the outermost block connects and disconnects, and
         its config is the one used throughout.
         """
-
-    @abstractmethod
-    def session(self, config: Config) -> ContextManager[Collection]:
-        """Like :meth:`open`, but gives script authors the anki collection."""
 
     @abstractmethod
     def before_run(self, config: Config, dry_run: bool) -> None:

@@ -27,7 +27,7 @@ A pipeline has exactly one **loader**, the only part that touches Anki. `Loader`
 Constraints that span files:
 
 - **Validate before writing.** `prepare_card` settles everything that could reject a card (missing deck or fields, duplicates) without touching the collection. Only then does `commit_card` write media and the note, trashing media it introduced if the add fails. Keep new rejection checks in the prepare step.
-- **Anki access goes through `loader.open()`.** Opens nest, and only the outermost closes. `session()` is the public equivalent for scripts that want the collection itself. `DirectLoader` refuses to open if another process has the database open, to avoid corrupting it.
+- **Anki access goes through `loader.open()`.** Opens nest, and only the outermost closes. `session()` gives scripts the collection itself, and only works with `DirectLoader`. `DirectLoader` refuses to open if another process has the database open, to avoid corrupting it.
 - **A bad card doesn't stop the load.** Per-card exceptions become `failed` records in the report unless `fail_fast` is set.
 - **Processor arguments come from the function signature.** Parameters after the card are filled from `--args key=value`, always as strings; those without defaults are required.
 - **Hanky never creates note types.** The model must already exist in Anki; decks are created on demand.
