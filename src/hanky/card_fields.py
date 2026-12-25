@@ -1,4 +1,8 @@
-"""What makes a card acceptable, shared by every loader so that they agree."""
+"""What a card's fields must be named and contain, and the text stored for them.
+
+Shared by every loader so that they agree. Most of the checking is done by Anki:
+this gives its results one set of names and messages.
+"""
 
 from enum import Enum, auto
 from typing import Any, Mapping, Sequence

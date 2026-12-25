@@ -14,7 +14,7 @@ from hanky.errors import (
 )
 from hanky.loader import ConnectionLostError, Loader
 from hanky.media import CardMedia
-from hanky.validation import Mistake, check_field_names, describe_mistake, field_text
+from hanky.card_fields import Mistake, check_field_names, describe_mistake, field_text
 
 # media is sent as base64, which is a third larger, along with a little else
 MAX_MEDIA_BYTES = (MAX_REQUEST_BYTES - 1024) // 4 * 3

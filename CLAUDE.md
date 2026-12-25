@@ -28,7 +28,7 @@ Constraints that span files:
 
 - **Validate before writing.** `prepare_card` settles everything that could reject a card (missing deck or fields, blank first field, cloze mistakes, duplicates) without touching the collection. Only then does `commit_card` write media and the note, trashing media it introduced if the add fails. Keep new rejection checks in the prepare step.
 - **Anki access goes through `loader.open()`.** Opens nest, and only the outermost closes. `session()` gives scripts the collection itself, and only works with `DirectLoader`. `DirectLoader` refuses to open if another process has the database open, to avoid corrupting it.
-- **Both loaders give a card the same result.** What makes a card acceptable is in `src/hanky/validation.py`, which both use. The exception is AnkiConnect's limit on the size of media.
+- **Both loaders give a card the same result.** What makes a card acceptable is in `src/hanky/card_fields.py`, which both use. The exception is AnkiConnect's limit on the size of media.
 - **A bad card doesn't stop the load, but losing Anki does.** Per-card exceptions become `failed` records in the report unless `fail_fast` is set. A loader raises `ConnectionLostError` when no more cards can be added, which the pipeline turns into `LoadInterruptedError` with the report so far.
 - **AnkiConnect writes are never retried**, and its errors are matched on their type or code, never the message. If it isn't certain whether a card was added, the report says so and its media is kept.
 - **Processor arguments come from the function signature.** Parameters after the card are filled from `--args key=value`, always as strings; those without defaults are required.

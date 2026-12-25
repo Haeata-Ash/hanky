@@ -7,7 +7,7 @@ from anki.notes import Note, NoteFieldsCheckResult
 
 from hanky.errors import InvalidCardError
 from hanky.media import CardMedia
-from hanky.validation import Mistake, check_field_names, describe_mistake, field_text
+from hanky.card_fields import Mistake, check_field_names, describe_mistake, field_text
 
 
 def add_media(
